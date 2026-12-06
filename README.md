@@ -1,20 +1,27 @@
 # Zurdo 🖐️
 
-> Red social para compartir lo que piensas en mensajes cortos: publica, sigue a otras personas, responde y comenta.
+> La red social libre que construimos entre todos. Publica mensajes cortos, sigue a otras personas, responde y comenta.
 
-<a href="https://play.google.com/store/apps/details?id=com.baredogames.zurdo"><img alt="Disponible en Google Play" height="60" src="https://play.google.com/intl/es/badges/static/images/badges/es_badge_web_generic.png"/></a>
+**Zurdo es software libre (GPL-3.0) y no es solo una app: es nuestra red.** Cada persona que la prueba, propone una idea o mejora una línea de código la está construyendo. ¡Únete a la red de zurdos y zurdas!
 
 Desarrollada por **baredogames** · Vigo (Galicia) · [baredogames.com](https://www.baredogames.com)
 
 ---
 
-## 📱 Descargar
+## 🙌 Cómo participar (no hace falta saber programar)
 
-| Opción | Para quién | Enlace |
-|---|---|---|
-| Google Play | Todo el mundo (se actualiza sola) | [Play Store](https://play.google.com/store/apps/details?id=com.baredogames.zurdo) |
-| Testers (beta) | Quien quiera probar novedades antes | [Unirse al test](ENLACE_TEST_PLAY) — ver [TESTERS.md](TESTERS.md) |
-| APK directo | Móviles sin Google Play | [Google Drive](ENLACE_DRIVE) — ver [instrucciones](TESTERS.md#opción-b--instalar-el-apk-desde-google-drive) |
+| Quiero… | Cómo |
+|---|---|
+| 🧪 **Probarla en Google Play** | 1) Únete al grupo: [groups.google.com/g/zurdo-testers](https://groups.google.com/g/zurdo-testers)<br>2) Activa la prueba e instálala: [play.google.com/apps/testing/com.baredogames.zurdo](https://play.google.com/apps/testing/com.baredogames.zurdo) |
+| 📲 **Descargar el APK** | [Carpeta de Google Drive](https://drive.google.com/drive/folders/1tK8bGsy9CFSc_TFG22LX3gPsXtGzCmBv?usp=sharing) — ver [instrucciones](TESTERS.md#opción-b--instalar-el-apk-desde-google-drive) |
+| 🐞 **Avisar de un fallo** | [Abrir un aviso de fallo](https://github.com/baredogames/zurdo/issues/new/choose) |
+| 💡 **Proponer una idea** | [Abrir una propuesta](https://github.com/baredogames/zurdo/issues/new/choose) |
+| 👩‍💻 **Programar** | Lee [CONTRIBUTING.md](CONTRIBUTING.md) y envía tu *pull request* |
+| 📣 **Difundirla** | Comparte este repositorio y dale una ⭐ |
+
+> **¿Por qué es tan importante ser tester?** Google exige que una app nueva tenga un mínimo de testers durante **14 días seguidos** antes de poder publicarla para todo el mundo. Cada tester acerca Zurdo a la Play Store. 💪
+
+Más detalles en [TESTERS.md](TESTERS.md).
 
 ## ✨ Funciones
 
@@ -35,28 +42,24 @@ cd zurdo
 flutter pub get
 ```
 
-Archivos que **no están en el repositorio** y tendrás que crear tú:
+Archivos que **no están en el repositorio** por seguridad y tendrás que crear tú:
 
 | Archivo | Cómo obtenerlo |
 |---|---|
 | `android/app/google-services.json` y `lib/firebase_options.dart` | Crea tu propio proyecto Firebase de pruebas y ejecuta `flutterfire configure` |
-| `android/key.properties` | Solo para compilar *release*; copia `key.properties.example` |
+| `android/key.properties` | Solo para compilar *release*; copia `android/key.properties.example` |
 
-> Las reglas de seguridad de Firestore están en `firestore.rules`. Si las cambias, explica el motivo en el Pull Request: protegen los datos de los usuarios.
+> Las reglas de seguridad de Firestore están en `firestore.rules`. Si las cambias, explica el motivo en el *pull request*: protegen los datos de los usuarios.
 
 ```bash
 flutter run
 ```
 
-## 🤝 Colaborar
+## 🔒 Seguridad y privacidad
 
-Lee [CONTRIBUTING.md](CONTRIBUTING.md). Fallos de seguridad o de privacidad: [SECURITY.md](SECURITY.md) (no abras un issue público).
+¿Has encontrado un fallo de seguridad o de privacidad? Lee [SECURITY.md](SECURITY.md) y **no** abras un aviso público.
 
-## 📜 Normas y privacidad
-
-- Normas de uso: ENLACE_NORMAS
-- Política de privacidad: ENLACE_PRIVACIDAD
-- Eliminar cuenta: ENLACE_ELIMINAR_CUENTA
+Normas de uso, política de privacidad y eliminación de cuenta: [baredogames.com](https://www.baredogames.com)
 
 ## 📄 Licencia
 
@@ -64,6 +67,6 @@ Copyright © 2026 Enrique Miguélez Fernández (baredogames)
 
 Este programa es software libre: puedes redistribuirlo y/o modificarlo bajo los términos de la **Licencia Pública General GNU versión 3** (GPL-3.0) publicada por la Free Software Foundation, o (a tu elección) cualquier versión posterior. Se distribuye **sin ninguna garantía**. Consulta el archivo [`LICENSE`](LICENSE).
 
-**Excepción adicional (sección 7 de la GPL-3.0):** como permiso adicional, se autoriza combinar este programa con las bibliotecas de Google Play Services y Firebase, y distribuir el resultado, aunque dichas bibliotecas no sean libres. Ver [`EXCEPCION-GPL.md`](EXCEPCION-GPL.md).
+**Excepción adicional (sección 7 de la GPL-3.0):** se autoriza combinar este programa con las bibliotecas de Google Play Services y Firebase, y distribuir el resultado, aunque dichas bibliotecas no sean libres. Ver [`EXCEPCION-GPL.md`](EXCEPCION-GPL.md).
 
 El **nombre "Zurdo", el logo y los iconos** son marca de baredogames y no se incluyen en la licencia: si publicas una versión modificada, usa otro nombre e icono.
