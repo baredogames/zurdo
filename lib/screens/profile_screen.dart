@@ -1,0 +1,221 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+
+import '../services/zurdo_service.dart';
+import '../theme.dart';
+import '../widgets/post_tile.dart';
+import '../widgets/zurdo_logo.dart';
+import 'settings_screen.dart';
+
+const _meses = [
+  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
+];
+
+class ProfileScreen extends StatefulWidget {
+  const ProfileScreen({super.key, required this.userId, this.showBack = false});
+  final String userId;
+  final bool showBack;
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  final _service = ZurdoService.instance;
+  late final _user = _service.user(widget.userId);
+  late final _posts = _service.userPosts(widget.userId);
+  late final _following = _service.isFollowing(widget.userId);
+
+  bool get _isMe => widget.userId == _service.uid;
+
+  Future<void> _editar(Map<String, dynamic> u) async {
+    final name = TextEditingController(text: u['name'] as String? ?? '');
+    final bio = TextEditingController(text: u['bio'] as String? ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Editar perfil'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name, decoration: const InputDecoration(labelText: 'Nombre')),
+          const SizedBox(height: 12),
+          TextField(
+            controller: bio,
+            maxLength: 160,
+            maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Biografía'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(minimumSize: const Size(96, 40)),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && name.text.trim().isNotEmpty) {
+      await _service.updateProfile(name: name.text, bio: bio.text);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: StreamBuilder<Map<String, dynamic>?>(
+        stream: _user,
+        builder: (context, snap) {
+          if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+          final u = snap.data!;
+          final name = u['name'] as String? ?? '';
+          final handle = u['handle'] as String? ?? '';
+          final bio = u['bio'] as String? ?? '';
+          final joined = (u['createdAt'] as Timestamp?)?.toDate();
+
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Stack(clipBehavior: Clip.none, children: [
+              const CubistBanner(height: 140),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(children: [
+                    if (widget.showBack)
+                      IconButton.filled(
+                        style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                        tooltip: 'Volver',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                      ),
+                    const Spacer(),
+                    if (_isMe)
+                      IconButton.filled(
+                        style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                        tooltip: 'Ajustes',
+                        onPressed: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                        icon: const Icon(Icons.settings_outlined, color: Colors.white),
+                      )
+                    else
+                      ValueListenableBuilder<Set<String>>(
+                        valueListenable: _service.blocked,
+                        builder: (context, blocked, _) {
+                          final isBlocked = blocked.contains(widget.userId);
+                          return PopupMenuButton<String>(
+                            tooltip: 'Más opciones',
+                            icon: const CircleAvatar(
+                              backgroundColor: Colors.black54,
+                              child: Icon(Icons.more_vert, color: Colors.white),
+                            ),
+                            onSelected: (_) => isBlocked
+                                ? _service.unblock(widget.userId)
+                                : confirmBlock(context, widget.userId, handle),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'b',
+                                child: Text(isBlocked ? 'Desbloquear a @$handle' : 'Bloquear a @$handle'),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                  ]),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                bottom: -40,
+                child: Container(
+                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                  padding: const EdgeInsets.all(4),
+                  child: Avatar(name: name, handle: handle, radius: 40),
+                ),
+              ),
+            ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _isMe
+                    ? OutlinedButton(onPressed: () => _editar(u), child: const Text('Editar perfil'))
+                    : StreamBuilder<bool>(
+                        stream: _following,
+                        builder: (context, s) {
+                          final following = s.data ?? false;
+                          return following
+                              ? OutlinedButton(
+                                  onPressed: () => _service.toggleFollow(widget.userId),
+                                  child: const Text('Siguiendo'))
+                              : FilledButton(
+                                  style: FilledButton.styleFrom(minimumSize: const Size(96, 40)),
+                                  onPressed: () => _service.toggleFollow(widget.userId),
+                                  child: const Text('Seguir'));
+                        },
+                      ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: zTitle(22)),
+                Text('@$handle', style: const TextStyle(color: ZColors.gris)),
+                if (bio.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(bio, style: const TextStyle(fontSize: 15, height: 1.35)),
+                ],
+                if (joined != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Se unió en ${_meses[joined.month - 1]} de ${joined.year}',
+                      style: const TextStyle(color: ZColors.gris)),
+                ],
+                const SizedBox(height: 8),
+                Row(children: [
+                  _Count(n: u['following'], label: 'Siguiendo'),
+                  const SizedBox(width: 18),
+                  _Count(n: u['followers'], label: 'Seguidores'),
+                ]),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            Expanded(
+              child: ValueListenableBuilder<Set<String>>(
+                valueListenable: _service.blocked,
+                builder: (context, blocked, _) => blocked.contains(widget.userId)
+                    ? Center(
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          const Text('Has bloqueado a esta persona',
+                              style: TextStyle(color: ZColors.gris)),
+                          TextButton(
+                            onPressed: () => _service.unblock(widget.userId),
+                            child: const Text('Desbloquear'),
+                          ),
+                        ]),
+                      )
+                    : PostList(
+                        stream: _posts,
+                        emptyText: _isMe
+                            ? 'Aún no has publicado nada.\nTu primer zurdazo aparecerá aquí.'
+                            : 'Sin publicaciones.',
+                      ),
+              ),
+            ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+class _Count extends StatelessWidget {
+  const _Count({required this.n, required this.label});
+  final dynamic n;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(TextSpan(children: [
+        TextSpan(text: '${(n as num?)?.toInt() ?? 0} ', style: const TextStyle(fontWeight: FontWeight.w700)),
+        TextSpan(text: label, style: const TextStyle(color: ZColors.gris)),
+      ]));
+}

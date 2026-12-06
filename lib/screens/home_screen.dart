@@ -1,0 +1,155 @@
+import 'package:flutter/material.dart';
+
+import '../services/zurdo_service.dart';
+import '../theme.dart';
+import '../widgets/post_tile.dart';
+import '../widgets/zurdo_logo.dart';
+import 'compose_screen.dart';
+import 'profile_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    ZurdoService.instance.startSession();
+  }
+
+  @override
+  void dispose() {
+    ZurdoService.instance.endSession();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      const _FeedPage(),
+      const _ComingSoon(title: 'Buscar'),
+      const _ComingSoon(title: 'Notificaciones'),
+      ProfileScreen(userId: ZurdoService.instance.uid),
+    ];
+    return Scaffold(
+      body: IndexedStack(index: _tab, children: pages),
+      floatingActionButton: _tab == 0 || _tab == 3
+          ? FloatingActionButton(
+              backgroundColor: ZColors.rojo,
+              foregroundColor: Colors.white,
+              shape: const CircleBorder(),
+              tooltip: 'Publicar',
+              onPressed: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const ComposeScreen(), fullscreenDialog: true)),
+              child: const Icon(Icons.add, size: 30),
+            )
+          : null,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        backgroundColor: Colors.white,
+        indicatorColor: ZColors.crema,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Inicio'),
+          NavigationDestination(icon: Icon(Icons.search), label: 'Buscar'),
+          NavigationDestination(
+              icon: Icon(Icons.notifications_none), selectedIcon: Icon(Icons.notifications), label: 'Notificaciones'),
+          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Perfil'),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeedPage extends StatefulWidget {
+  const _FeedPage();
+
+  @override
+  State<_FeedPage> createState() => _FeedPageState();
+}
+
+class _FeedPageState extends State<_FeedPage> {
+  final _service = ZurdoService.instance;
+  late final _feed = _service.feed();
+  late final _following = _service.followingIds();
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          titleSpacing: 16,
+          title: Row(children: [
+            const ZurdoLogo(size: 30),
+            const SizedBox(width: 10),
+            Text('Zurdo', style: zTitle(24)),
+          ]),
+          bottom: const TabBar(
+            indicatorColor: ZColors.rojo,
+            indicatorWeight: 3,
+            labelColor: ZColors.tinta,
+            unselectedLabelColor: ZColors.gris,
+            labelStyle: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+            tabs: [Tab(text: 'Para ti'), Tab(text: 'Siguiendo')],
+          ),
+        ),
+        body: TabBarView(children: [
+          PostList(stream: _feed, emptyText: 'Todavía no hay publicaciones. ¡Estrena Zurdo!'),
+          StreamBuilder<List<String>>(
+            stream: _following,
+            builder: (context, snap) {
+              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              return _FollowingList(ids: snap.data!);
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Recrea la consulta solo cuando cambia la lista de seguidos.
+class _FollowingList extends StatefulWidget {
+  const _FollowingList({required this.ids});
+  final List<String> ids;
+
+  @override
+  State<_FollowingList> createState() => _FollowingListState();
+}
+
+class _FollowingListState extends State<_FollowingList> {
+  late var _stream = ZurdoService.instance.followingFeed(widget.ids);
+
+  @override
+  void didUpdateWidget(covariant _FollowingList old) {
+    super.didUpdateWidget(old);
+    if (old.ids.join(',') != widget.ids.join(',')) {
+      _stream = ZurdoService.instance.followingFeed(widget.ids);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PostList(
+        stream: _stream,
+        emptyText: 'Aún no sigues a nadie. Toca el avatar de alguien para ver su perfil y seguirle.',
+      );
+}
+
+class _ComingSoon extends StatelessWidget {
+  const _ComingSoon({required this.title});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title, style: zTitle(22))),
+        body: const Center(child: Text('Próximamente', style: TextStyle(color: ZColors.gris))),
+      );
+}

@@ -1,0 +1,85 @@
+# =========================================================
+#  .gitignore baredogames  (Flutter + Flet/Python + Android)
+# =========================================================
+
+# ---------- SECRETOS: NUNCA SUBIR ----------
+*.jks
+*.keystore
+*.p12
+*.pem
+*.der
+key.properties
+**/android/key.properties
+local.properties
+**/android/local.properties
+.env
+.env.*
+!.env.example
+secrets.*
+*.secret
+service-account*.json
+*-firebase-adminsdk-*.json
+play-store-credentials*.json
+
+# Firebase (se distribuyen como .example)
+google-services.json
+**/android/app/google-services.json
+GoogleService-Info.plist
+lib/firebase_options.dart
+.firebaserc
+firebase-debug.log
+
+# ---------- Builds y binarios ----------
+*.apk
+*.aab
+*.ap_
+*.dex
+build/
+**/build/
+dist/
+out/
+symbols/
+debug-info/
+mapping.txt
+
+# ---------- Flutter / Dart ----------
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+pubspec_overrides.yaml
+**/generated_plugin_registrant.*
+
+# ---------- Android / Gradle ----------
+.gradle/
+**/android/.gradle/
+**/android/captures/
+**/android/app/release/
+**/android/app/debug/
+*.iml
+.cxx/
+.externalNativeBuild/
+
+# ---------- Python / Flet ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# ---------- Editores y sistema ----------
+.vscode/*
+!.vscode/settings.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

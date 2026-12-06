@@ -1,0 +1,6 @@
+# Copia este archivo como key.properties (NO se sube a GitHub)
+# y rellena con tus datos reales. La ruta del .jks debe estar FUERA del repositorio.
+storePassword=CAMBIAR
+keyPassword=CAMBIAR
+keyAlias=upload
+storeFile=C:/Users/TU_USUARIO/claves/upload-keystore.jks
