@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/post.dart';
 import '../screens/login_screen.dart' show abrirWeb;
+import '../screens/post_screen.dart';
 import '../screens/profile_screen.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
@@ -177,9 +178,19 @@ class PostList extends StatelessWidget {
 }
 
 class PostTile extends StatelessWidget {
-  const PostTile({super.key, required this.post, this.showPinned = false});
+  const PostTile(
+      {super.key, required this.post, this.showPinned = false, this.openOnTap = true, this.onComment});
   final Post post;
   final bool showPinned;
+
+  /// En la lista, tocar la publicación abre sus comentarios. Dentro de esa pantalla, no.
+  final bool openOnTap;
+
+  /// Qué hacer al tocar el botón de comentar (por defecto, abrir la publicación).
+  final VoidCallback? onComment;
+
+  void _openPost(BuildContext context, {bool writeComment = false}) => Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => PostScreen(postId: post.id, writeComment: writeComment)));
 
   void _openProfile(BuildContext context) => Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ProfileScreen(userId: post.authorId, showBack: true)));
@@ -189,7 +200,9 @@ class PostTile extends StatelessWidget {
     final service = ZurdoService.instance;
     final mine = post.authorId == service.uid;
     final canPin = mine && post.official;
-    return Container(
+    return InkWell(
+      onTap: openOnTap ? () => _openPost(context) : null,
+      child: Container(
       color: showPinned ? ZColors.crema.withValues(alpha: 0.6) : null,
       padding: const EdgeInsets.fromLTRB(16, 12, 4, 4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -259,6 +272,14 @@ class PostTile extends StatelessWidget {
                       );
                     },
                   ),
+                  const SizedBox(width: 12),
+                  TextButton.icon(
+                    onPressed: onComment ?? () => _openPost(context, writeComment: true),
+                    style: TextButton.styleFrom(
+                        foregroundColor: ZColors.gris, padding: const EdgeInsets.symmetric(horizontal: 4)),
+                    icon: const Icon(Icons.chat_bubble_outline, size: 19),
+                    label: Text('${post.commentCount}'),
+                  ),
                   const Spacer(),
                   PopupMenuButton<String>(
                     icon: const Icon(Icons.more_horiz, color: ZColors.gris),
@@ -266,6 +287,7 @@ class PostTile extends StatelessWidget {
                     onSelected: (v) async {
                       if (v == 'borrar') {
                         await service.deletePost(post.id);
+                        if (!openOnTap && context.mounted) Navigator.of(context).pop();
                       } else if (v == 'fijar' || v == 'desfijar') {
                         await service.setPinned(post, v == 'fijar');
                       } else if (v == 'denunciar') {
@@ -293,6 +315,7 @@ class PostTile extends StatelessWidget {
         ],
        ),
       ]),
+      ),
     );
   }
 

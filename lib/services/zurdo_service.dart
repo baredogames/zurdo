@@ -6,6 +6,8 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../models/comment.dart';
+import '../models/notification.dart';
 import '../models/post.dart';
 
 class ZurdoException implements Exception {
@@ -146,6 +148,10 @@ class ZurdoService {
 
     // Mis publicaciones y mis fotos
     final posts = await _posts.where('authorId', isEqualTo: myId).get();
+    for (final p in posts.docs) {
+      final comments = await p.reference.collection('comments').get();
+      await _deleteAll(comments.docs.map((d) => d.reference));
+    }
     await _deleteAll(posts.docs.map((d) => d.reference));
     await _deleteFolder(_storage.ref('posts/$myId'));
     await _deleteFolder(_storage.ref('avatars/$myId'));
@@ -164,7 +170,25 @@ class ZurdoService {
     }
 
     // Mis subcolecciones
-    for (final sub in ['following', 'followers', 'blocked']) {
+    // Mis comentarios en publicaciones de otros
+    try {
+      final myComments = await _db.collectionGroup('comments').where('authorId', isEqualTo: myId).get();
+      for (final c in myComments.docs) {
+        final postRef = c.reference.parent.parent!;
+        final batch = _db.batch();
+        batch.delete(c.reference);
+        batch.update(postRef, {'commentCount': FieldValue.increment(-1)});
+        try {
+          await batch.commit();
+        } catch (_) {
+          await c.reference.delete();
+        }
+      }
+    } catch (_) {
+      // Si falta el índice, no bloqueamos el borrado de la cuenta.
+    }
+
+    for (final sub in ['following', 'followers', 'blocked', 'notifications']) {
       final docs = await myRef.collection(sub).get();
       await _deleteAll(docs.docs.map((d) => d.reference));
     }
@@ -278,7 +302,13 @@ class ZurdoService {
       .snapshots()
       .map((d) => d.exists);
 
-  Future<void> toggleFollow(String otherId) => _db.runTransaction((tx) async {
+  /// Sigue o deja de seguir. Al empezar a seguir, avisa a la otra persona.
+  Future<void> toggleFollow(String otherId) async {
+    final nowFollowing = await _toggleFollowTx(otherId);
+    if (nowFollowing) await _notify(otherId, type: 'follow');
+  }
+
+  Future<bool> _toggleFollowTx(String otherId) => _db.runTransaction((tx) async {
         final myFollowing = _users.doc(uid).collection('following').doc(otherId);
         final theirFollowers = _users.doc(otherId).collection('followers').doc(uid);
         final following = (await tx.get(myFollowing)).exists;
@@ -292,7 +322,21 @@ class ZurdoService {
         }
         tx.update(_users.doc(uid), {'following': FieldValue.increment(delta)});
         tx.update(_users.doc(otherId), {'followers': FieldValue.increment(delta)});
+        return !following;
       });
+
+  /// Busca usuarios cuyo @usuario empiece por el texto.
+  Future<List<Map<String, dynamic>>> searchUsers(String query) async {
+    final q = query.toLowerCase().replaceAll('@', '').trim();
+    if (q.isEmpty) return const [];
+    final r = await _users
+        .orderBy('handle')
+        .startAt([q])
+        .endAt(['$q\uf8ff'])
+        .limit(20)
+        .get();
+    return r.docs.map((d) => {...d.data(), 'id': d.id}).toList();
+  }
 
   // ---------- Publicaciones ----------
 
@@ -394,6 +438,8 @@ class ZurdoService {
   }
 
   Future<void> deletePost(String postId) async {
+    final comments = await _posts.doc(postId).collection('comments').get();
+    await _deleteAll(comments.docs.map((d) => d.reference));
     await _posts.doc(postId).delete();
     await _deleteFolder(_storage.ref('posts/$uid/$postId'));
   }
@@ -415,6 +461,94 @@ class ZurdoService {
         }
         tx.update(_posts.doc(postId), {'likeCount': FieldValue.increment(liked ? -1 : 1)});
       });
+
+  // ---------- Una publicación y sus comentarios ----------
+
+  Stream<Post?> post(String postId) =>
+      _posts.doc(postId).snapshots().map((d) => d.exists ? Post.fromDoc(d) : null);
+
+  Stream<List<Comment>> comments(String postId) => _posts
+      .doc(postId)
+      .collection('comments')
+      .orderBy('createdAt')
+      .limit(200)
+      .snapshots()
+      .map((s) => s.docs.map(Comment.fromDoc).toList());
+
+  Future<void> addComment(Post post, String text) async {
+    final t = text.trim();
+    if (t.isEmpty) throw ZurdoException('El comentario está vacío');
+    if (t.length > maxChars) throw ZurdoException('Máximo $maxChars caracteres');
+    final me = (await _users.doc(uid).get()).data();
+    if (me == null) throw ZurdoException('No se encontró tu perfil');
+    final batch = _db.batch();
+    batch.set(_posts.doc(post.id).collection('comments').doc(), {
+      'authorId': uid,
+      'authorName': me['name'],
+      'authorHandle': me['handle'],
+      'text': t,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    batch.update(_posts.doc(post.id), {'commentCount': FieldValue.increment(1)});
+    await batch.commit();
+    if (post.authorId != uid) {
+      await _notify(post.authorId, type: 'comment', postId: post.id, text: t, me: me);
+    }
+  }
+
+  /// Borra un comentario (el suyo, o cualquiera si la publicación es mía).
+  Future<void> deleteComment(String postId, String commentId) async {
+    final batch = _db.batch();
+    batch.delete(_posts.doc(postId).collection('comments').doc(commentId));
+    batch.update(_posts.doc(postId), {'commentCount': FieldValue.increment(-1)});
+    await batch.commit();
+  }
+
+  // ---------- Avisos ----------
+
+  CollectionReference<Map<String, dynamic>> get _myNotifications =>
+      _users.doc(uid).collection('notifications');
+
+  /// Deja un aviso a otra persona. Si falla, no molesta al usuario.
+  Future<void> _notify(String toId, {required String type, String? postId, String? text, Map<String, dynamic>? me}) async {
+    if (toId == uid) return;
+    try {
+      me ??= (await _users.doc(uid).get()).data();
+      if (me == null) return;
+      await _users.doc(toId).collection('notifications').add({
+        'type': type,
+        'fromId': uid,
+        'fromName': me['name'],
+        'fromHandle': me['handle'],
+        if (postId != null) 'postId': postId,
+        if (text != null) 'text': text.length > 120 ? '${text.substring(0, 117)}...' : text,
+        'read': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
+  Stream<List<AppNotification>> notifications() => _myNotifications
+      .orderBy('createdAt', descending: true)
+      .limit(100)
+      .snapshots()
+      .map((s) => s.docs.map(AppNotification.fromDoc).toList());
+
+  Stream<int> unreadCount() => _myNotifications
+      .where('read', isEqualTo: false)
+      .limit(99)
+      .snapshots()
+      .map((s) => s.docs.length);
+
+  Future<void> markAllRead() async {
+    final unread = await _myNotifications.where('read', isEqualTo: false).limit(400).get();
+    if (unread.docs.isEmpty) return;
+    final batch = _db.batch();
+    for (final d in unread.docs) {
+      batch.update(d.reference, {'read': true});
+    }
+    await batch.commit();
+  }
 
   /// Obligatorio en Google Play para apps con contenido de usuarios.
   Future<void> report(Post post, String reason) => _db.collection('reports').add({

@@ -9,6 +9,7 @@ class Post {
     required this.text,
     required this.createdAt,
     required this.likeCount,
+    this.commentCount = 0,
     this.imageUrls = const [],
     this.link,
     this.linkCredit,
@@ -22,6 +23,7 @@ class Post {
   final String text;
   final DateTime createdAt;
   final int likeCount;
+  final int commentCount;
 
   /// Fotos subidas a Firebase Storage (máximo 4).
   final List<String> imageUrls;
@@ -46,6 +48,7 @@ class Post {
       // Mientras el servidor no confirma la hora, createdAt llega null.
       createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       likeCount: (d['likeCount'] as num?)?.toInt() ?? 0,
+      commentCount: (d['commentCount'] as num?)?.toInt() ?? 0,
       imageUrls: (d['imageUrls'] as List?)?.whereType<String>().toList() ?? const [],
       link: d['link'] as String?,
       linkCredit: d['linkCredit'] as String?,

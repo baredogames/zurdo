@@ -48,6 +48,17 @@ service cloud.firestore {
       match /blocked/{otherId} {
         allow read, write: if signedIn() && request.auth.uid == userId;
       }
+      // Avisos: cualquiera puede dejarte uno firmado con su uid; solo tú los lees.
+      match /notifications/{notificationId} {
+        allow read, delete: if signedIn() && request.auth.uid == userId;
+        allow update: if signedIn() && request.auth.uid == userId && onlyChanged(['read']);
+        allow create: if signedIn()
+          && request.auth.uid != userId
+          && request.resource.data.fromId == request.auth.uid
+          && request.resource.data.type in ['comment', 'follow']
+          && request.resource.data.read == false
+          && (!('text' in request.resource.data) || request.resource.data.text.size() <= 120);
+      }
     }
 
     match /posts/{postId} {
@@ -77,6 +88,7 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.authorId == request.auth.uid;
       allow update: if signedIn() && (
         onlyChanged(['likeCount'])
+        || onlyChanged(['commentCount'])
         // Las cuentas oficiales pueden fijar sus publicaciones
         || (resource.data.authorId == request.auth.uid && isOfficial()
             && onlyChanged(['pinned']) && request.resource.data.pinned is bool)
@@ -86,6 +98,26 @@ service cloud.firestore {
         allow read: if signedIn();
         allow write: if signedIn() && request.auth.uid == likerId;
       }
+
+      match /comments/{commentId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 280
+          && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text', 'createdAt']);
+        // Lo borra quien lo escribió o el dueño de la publicación
+        allow delete: if signedIn() && (
+          resource.data.authorId == request.auth.uid
+          || get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid
+        );
+      }
+    }
+
+    // Para buscar mis comentarios al borrar la cuenta
+    match /{path=**}/comments/{commentId} {
+      allow read: if signedIn();
     }
 
     // Las denuncias solo se crean desde la app; se revisan en la consola de Firebase.
