@@ -99,7 +99,15 @@ class ZurdoService {
     _blockedSub?.cancel();
     _blockedSub = _users.doc(uid).collection('blocked').snapshots().listen(
         (s) => blocked.value = s.docs.map((d) => d.id).toSet());
-    _loadOfficialIds().then((ids) => officialIds.value = ids).catchError((_) {});
+    _refreshOfficialIds();
+  }
+
+  Future<void> _refreshOfficialIds() async {
+    try {
+      officialIds.value = await _loadOfficialIds();
+    } catch (_) {
+      // Sin conexión: se reintentará en la próxima sesión.
+    }
   }
 
   void endSession() {
