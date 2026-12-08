@@ -59,6 +59,15 @@ En tu proyecto Firebase de pruebas activa también **Storage** (fotos de perfil 
 flutter run
 ```
 
+### Versión web (zurdo-baredogames.web.app)
+
+```bash
+flutter create --platforms=web .   # solo la primera vez: crea la carpeta web/
+flutterfire configure              # marca android y web
+flutter build web --release
+firebase deploy --only hosting
+```
+
 ## 🔒 Seguridad y privacidad
 
 ¿Has encontrado un fallo de seguridad o de privacidad? Lee [SECURITY.md](SECURITY.md) y **no** abras un aviso público.

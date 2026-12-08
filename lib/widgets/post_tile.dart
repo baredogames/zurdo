@@ -31,6 +31,7 @@ class Avatar extends StatelessWidget {
           : ClipOval(
               child: Image.network(
                 url,
+                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
                 width: radius * 2,
                 height: radius * 2,
                 fit: BoxFit.cover,
@@ -331,6 +332,7 @@ class PostImages extends StatelessWidget {
         onTap: () => _open(context, i),
         child: Image.network(
           urls[i],
+          webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
           fit: BoxFit.cover,
           cacheWidth: 900,
           loadingBuilder: (_, child, progress) =>
@@ -386,7 +388,8 @@ class PhotoViewer extends StatelessWidget {
           itemCount: urls.length,
           itemBuilder: (_, i) => InteractiveViewer(
             maxScale: 4,
-            child: Center(child: Image.network(urls[i], fit: BoxFit.contain)),
+            child: Center(child: Image.network(urls[i],
+                fit: BoxFit.contain, webHtmlElementStrategy: WebHtmlElementStrategy.fallback)),
           ),
         ),
       );
