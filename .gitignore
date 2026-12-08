@@ -83,3 +83,6 @@ env/
 Thumbs.db
 desktop.ini
 *.log
+# ---------- APKs / AAB generados ----------
+*.apk
+*.aab

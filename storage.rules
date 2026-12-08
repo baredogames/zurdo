@@ -1,0 +1,31 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() { return request.auth != null; }
+    // Solo imágenes de hasta 5 MB
+    function isImage() {
+      return request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // Foto de perfil: avatars/{uid}/{archivo}
+    match /avatars/{userId}/{file} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == userId && isImage();
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+
+    // Fotos de publicaciones: posts/{uid}/{postId}/{n}
+    match /posts/{userId}/{postId}/{file} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == userId && isImage();
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+
+    // Para poder borrar carpetas enteras con listAll()
+    match /{folder}/{userId}/{rest=**} {
+      allow list: if signedIn() && request.auth.uid == userId;
+    }
+  }
+}

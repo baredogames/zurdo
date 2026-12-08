@@ -5,7 +5,9 @@ import '../theme.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/zurdo_logo.dart';
 import 'compose_screen.dart';
+import 'notifications_screen.dart';
 import 'profile_screen.dart';
+import 'search_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -16,6 +18,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
+  late final _unread = ZurdoService.instance.unreadCount();
 
   @override
   void initState() {
@@ -33,8 +36,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final pages = [
       const _FeedPage(),
-      const _ComingSoon(title: 'Buscar'),
-      const _ComingSoon(title: 'Notificaciones'),
+      const SearchScreen(),
+      NotificationsScreen(visible: _tab == 2),
       ProfileScreen(userId: ZurdoService.instance.uid),
     ];
     return Scaffold(
@@ -52,16 +55,35 @@ class _HomeScreenState extends State<HomeScreen> {
           : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) {
+          setState(() => _tab = i);
+          if (i == 2) ZurdoService.instance.markAllRead();
+        },
         backgroundColor: Colors.white,
         indicatorColor: ZColors.crema,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Inicio'),
-          NavigationDestination(icon: Icon(Icons.search), label: 'Buscar'),
+        destinations: [
+          const NavigationDestination(
+              icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Inicio'),
+          const NavigationDestination(icon: Icon(Icons.search), label: 'Buscar'),
           NavigationDestination(
-              icon: Icon(Icons.notifications_none), selectedIcon: Icon(Icons.notifications), label: 'Notificaciones'),
-          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Perfil'),
+            icon: StreamBuilder<int>(
+              stream: _unread,
+              builder: (context, s) {
+                final n = s.data ?? 0;
+                return Badge(
+                  isLabelVisible: n > 0,
+                  backgroundColor: ZColors.rojo,
+                  label: Text(n > 9 ? '9+' : '$n'),
+                  child: const Icon(Icons.notifications_none),
+                );
+              },
+            ),
+            selectedIcon: const Icon(Icons.notifications),
+            label: 'Avisos',
+          ),
+          const NavigationDestination(
+              icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Perfil'),
         ],
       ),
     );
@@ -78,6 +100,7 @@ class _FeedPage extends StatefulWidget {
 class _FeedPageState extends State<_FeedPage> {
   final _service = ZurdoService.instance;
   late final _feed = _service.feed();
+  late final _pinned = _service.pinnedPost();
   late final _following = _service.followingIds();
 
   @override
@@ -102,13 +125,22 @@ class _FeedPageState extends State<_FeedPage> {
           ),
         ),
         body: TabBarView(children: [
-          PostList(stream: _feed, emptyText: 'Todavía no hay publicaciones. ¡Estrena Zurdo!'),
-          StreamBuilder<List<String>>(
-            stream: _following,
-            builder: (context, snap) {
-              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-              return _FollowingList(ids: snap.data!);
-            },
+          PostList(
+            stream: _feed,
+            pinned: _pinned,
+            emptyText: 'Todavía no hay publicaciones. ¡Estrena Zurdo!',
+          ),
+          // «Siguiendo» siempre incluye a las cuentas oficiales: nadie empieza con el inicio vacío.
+          ValueListenableBuilder<List<String>>(
+            valueListenable: _service.officialIds,
+            builder: (context, official, _) => StreamBuilder<List<String>>(
+              stream: _following,
+              builder: (context, snap) {
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                final ids = {...official, ...snap.data!}.toList();
+                return _FollowingList(ids: ids);
+              },
+            ),
           ),
         ]),
       ),
@@ -140,16 +172,5 @@ class _FollowingListState extends State<_FollowingList> {
   Widget build(BuildContext context) => PostList(
         stream: _stream,
         emptyText: 'Aún no sigues a nadie. Toca el avatar de alguien para ver su perfil y seguirle.',
-      );
-}
-
-class _ComingSoon extends StatelessWidget {
-  const _ComingSoon({required this.title});
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title, style: zTitle(22))),
-        body: const Center(child: Text('Próximamente', style: TextStyle(color: ZColors.gris))),
       );
 }

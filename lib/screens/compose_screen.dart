@@ -1,7 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../services/zurdo_service.dart';
 import '../theme.dart';
+import '../widgets/link_card.dart';
 
 class ComposeScreen extends StatefulWidget {
   const ComposeScreen({super.key});
@@ -11,7 +15,12 @@ class ComposeScreen extends StatefulWidget {
 }
 
 class _ComposeScreenState extends State<ComposeScreen> {
+  final _service = ZurdoService.instance;
   final _text = TextEditingController();
+  final _images = <XFile>[];
+  final _previews = <Uint8List>[];
+  String? _link;
+  String? _credit;
   bool _enviando = false;
 
   @override
@@ -26,10 +35,82 @@ class _ComposeScreenState extends State<ComposeScreen> {
     super.dispose();
   }
 
+  Future<void> _addPhotos() async {
+    final picked = await _service.pickImages(limit: ZurdoService.maxImages - _images.length);
+    if (picked.isEmpty) return;
+    final bytes = await Future.wait(picked.map((f) => f.readAsBytes()));
+    setState(() {
+      _images.addAll(picked);
+      _previews.addAll(bytes);
+    });
+  }
+
+  void _removePhoto(int i) => setState(() {
+        _images.removeAt(i);
+        _previews.removeAt(i);
+      });
+
+  Future<void> _editLink() async {
+    final url = TextEditingController(text: _link ?? '');
+    final credit = TextEditingController(text: _credit ?? '');
+    String? error;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Añadir enlace'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: url,
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                labelText: 'Enlace',
+                hintText: 'https://x.com/... o youtube.com/...',
+                errorText: error,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: credit,
+              maxLength: 80,
+              decoration: const InputDecoration(
+                labelText: 'Autor original (opcional)',
+                hintText: '@usuaria',
+                helperText: 'Para dar el mérito a quien lo publicó',
+              ),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(96, 40)),
+              onPressed: () {
+                try {
+                  ZurdoService.normalizeLink(url.text);
+                  Navigator.pop(ctx, true);
+                } catch (e) {
+                  setD(() => error = '$e');
+                }
+              },
+              child: const Text('Añadir'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      setState(() {
+        _link = ZurdoService.normalizeLink(url.text);
+        _credit = credit.text.trim().isEmpty ? null : credit.text.trim();
+      });
+    }
+  }
+
   Future<void> _publicar() async {
     setState(() => _enviando = true);
     try {
-      await ZurdoService.instance.publish(_text.text);
+      await _service.publish(text: _text.text, images: _images, link: _link, linkCredit: _credit);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
@@ -49,13 +130,15 @@ class _ComposeScreenState extends State<ComposeScreen> {
         : remaining <= 20
             ? const Color(0xFFB8860B)
             : ZColors.morado;
-    final canPost = len > 0 && remaining >= 0 && !_enviando;
+    final hasContent = len > 0 || _images.isNotEmpty || _link != null;
+    final canPost = hasContent && remaining >= 0 && !_enviando;
+    final canAddPhoto = _images.length < ZurdoService.maxImages && !_enviando;
 
     return Scaffold(
       appBar: AppBar(
         leadingWidth: 100,
         leading: TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _enviando ? null : () => Navigator.of(context).pop(),
           child: const Text('Cancelar', style: TextStyle(color: ZColors.tinta, fontSize: 16)),
         ),
         actions: [
@@ -64,7 +147,10 @@ class _ComposeScreenState extends State<ComposeScreen> {
             child: FilledButton(
               onPressed: canPost ? _publicar : null,
               style: FilledButton.styleFrom(minimumSize: const Size(96, 40)),
-              child: const Text('Publicar'),
+              child: _enviando
+                  ? const SizedBox(
+                      width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('Publicar'),
             ),
           ),
         ],
@@ -73,14 +159,12 @@ class _ComposeScreenState extends State<ComposeScreen> {
       body: SafeArea(
         child: Column(children: [
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: TextField(
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              TextField(
                 controller: _text,
                 autofocus: true,
                 maxLines: null,
-                expands: true,
-                textAlignVertical: TextAlignVertical.top,
+                minLines: 4,
                 style: const TextStyle(fontSize: 19, height: 1.4),
                 decoration: const InputDecoration(
                   hintText: '¿Qué está pasando?',
@@ -88,17 +172,63 @@ class _ComposeScreenState extends State<ComposeScreen> {
                   focusedBorder: InputBorder.none,
                 ),
               ),
-            ),
+              if (_previews.isNotEmpty)
+                SizedBox(
+                  height: 120,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _previews.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) => Stack(children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.memory(_previews[i], width: 120, height: 120, fit: BoxFit.cover),
+                      ),
+                      Positioned(
+                        top: 4,
+                        right: 4,
+                        child: IconButton.filled(
+                          style: IconButton.styleFrom(backgroundColor: Colors.black54, minimumSize: const Size(32, 32)),
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          tooltip: 'Quitar foto',
+                          onPressed: _enviando ? null : () => _removePhoto(i),
+                          icon: const Icon(Icons.close, color: Colors.white),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              if (_link != null) ...[
+                const SizedBox(height: 12),
+                LinkCard(
+                  url: _link!,
+                  credit: _credit,
+                  onTap: _enviando ? null : _editLink,
+                  onRemove: _enviando ? null : () => setState(() => _link = _credit = null),
+                ),
+              ],
+            ]),
           ),
           const Divider(height: 1),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(children: [
+              IconButton(
+                tooltip: 'Añadir fotos',
+                onPressed: canAddPhoto ? _addPhotos : null,
+                icon: const Icon(Icons.image_outlined, color: ZColors.morado),
+              ),
+              IconButton(
+                tooltip: 'Añadir enlace',
+                onPressed: _enviando ? null : _editLink,
+                icon: const Icon(Icons.link, color: ZColors.morado),
+              ),
               const Spacer(),
               Text('$remaining', style: TextStyle(color: color, fontWeight: FontWeight.w600)),
               const SizedBox(width: 10),
               SizedBox(
-                width: 120,
+                width: 100,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(3),
                   child: LinearProgressIndicator(
@@ -109,6 +239,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
             ]),
           ),
         ]),
