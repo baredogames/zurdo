@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/zurdo_logo.dart';
 import 'settings_screen.dart';
+import 'package:image_picker/image_picker.dart';
 
 const _meses = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -31,19 +32,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _subiendoFoto = false;
 
   Future<void> _cambiarFoto(bool tieneFoto) async {
+        XFile? elegida;
     final accion = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
-            leading: const Icon(Icons.photo_library_outlined),
+            leading: const Icon(Icons.photo_library),
             title: const Text('Elegir foto de la galería'),
-            onTap: () => Navigator.pop(ctx, 'elegir'),
+            onTap: () async {
+              // Safari exige abrir el selector justo al tocar
+              elegida = await _service.pickImage();
+              if (ctx.mounted) Navigator.pop(ctx, 'elegir');
+            },
           ),
           if (tieneFoto)
             ListTile(
-              leading: const Icon(Icons.delete_outline, color: ZColors.rojo),
-              title: const Text('Quitar foto', style: TextStyle(color: ZColors.rojo)),
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Quitar foto'),
               onTap: () => Navigator.pop(ctx, 'quitar'),
             ),
         ]),
@@ -55,7 +61,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await _service.removeProfilePhoto();
         return;
       }
-      final file = await _service.pickImage();
+      final file = elegida;
       if (file == null) return;
       setState(() => _subiendoFoto = true);
       await _service.setProfilePhoto(file);
