@@ -6,6 +6,13 @@ service cloud.firestore {
     function onlyChanged(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
+    // Las cuentas oficiales se marcan a mano en la consola (official: true).
+    function isOfficial() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('official', false) == true;
+    }
+    function storageUrl(u) {
+      return u is string && u.matches('https://firebasestorage[.]googleapis[.]com/.*');
+    }
 
     // Nombres de usuario únicos
     match /handles/{handle} {
@@ -16,10 +23,14 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if signedIn();
-      allow create: if signedIn() && request.auth.uid == userId;
-      // El dueño edita nombre/bio/contadores; los demás solo el contador de seguidores.
+      // Nadie puede hacerse oficial a sí mismo.
+      allow create: if signedIn() && request.auth.uid == userId
+        && !('official' in request.resource.data);
+      // El dueño edita nombre/bio/foto/contadores; los demás solo el contador de seguidores.
       allow update: if signedIn() && (
-        (request.auth.uid == userId && onlyChanged(['name', 'bio', 'following', 'followers']))
+        (request.auth.uid == userId
+          && onlyChanged(['name', 'bio', 'photoUrl', 'photoPath', 'following', 'followers'])
+          && (!('photoUrl' in request.resource.data) || storageUrl(request.resource.data.photoUrl)))
         || onlyChanged(['followers'])
       );
       allow delete: if signedIn() && request.auth.uid == userId;
@@ -44,11 +55,32 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.text is string
-        && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 280
-        && request.resource.data.likeCount == 0;
+        && request.resource.data.likeCount == 0
+        && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text',
+             'likeCount', 'createdAt', 'imageUrls', 'link', 'linkCredit', 'official'])
+        // Texto, foto o enlace: al menos una de las tres cosas
+        && (request.resource.data.text.size() > 0
+            || 'imageUrls' in request.resource.data
+            || 'link' in request.resource.data)
+        && (!('imageUrls' in request.resource.data)
+            || (request.resource.data.imageUrls is list
+                && request.resource.data.imageUrls.size() >= 1
+                && request.resource.data.imageUrls.size() <= 4))
+        && (!('link' in request.resource.data)
+            || (request.resource.data.link is string
+                && request.resource.data.link.size() <= 500
+                && request.resource.data.link.matches('https?://.+')))
+        && (!('linkCredit' in request.resource.data)
+            || (request.resource.data.linkCredit is string && request.resource.data.linkCredit.size() <= 80))
+        && (!('official' in request.resource.data) || isOfficial());
       allow delete: if signedIn() && resource.data.authorId == request.auth.uid;
-      allow update: if signedIn() && onlyChanged(['likeCount']);
+      allow update: if signedIn() && (
+        onlyChanged(['likeCount'])
+        // Las cuentas oficiales pueden fijar sus publicaciones
+        || (resource.data.authorId == request.auth.uid && isOfficial()
+            && onlyChanged(['pinned']) && request.resource.data.pinned is bool)
+      );
 
       match /likes/{likerId} {
         allow read: if signedIn();

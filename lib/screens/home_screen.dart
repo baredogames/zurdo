@@ -78,6 +78,7 @@ class _FeedPage extends StatefulWidget {
 class _FeedPageState extends State<_FeedPage> {
   final _service = ZurdoService.instance;
   late final _feed = _service.feed();
+  late final _pinned = _service.pinnedPost();
   late final _following = _service.followingIds();
 
   @override
@@ -102,13 +103,22 @@ class _FeedPageState extends State<_FeedPage> {
           ),
         ),
         body: TabBarView(children: [
-          PostList(stream: _feed, emptyText: 'Todavía no hay publicaciones. ¡Estrena Zurdo!'),
-          StreamBuilder<List<String>>(
-            stream: _following,
-            builder: (context, snap) {
-              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-              return _FollowingList(ids: snap.data!);
-            },
+          PostList(
+            stream: _feed,
+            pinned: _pinned,
+            emptyText: 'Todavía no hay publicaciones. ¡Estrena Zurdo!',
+          ),
+          // «Siguiendo» siempre incluye a las cuentas oficiales: nadie empieza con el inicio vacío.
+          ValueListenableBuilder<List<String>>(
+            valueListenable: _service.officialIds,
+            builder: (context, official, _) => StreamBuilder<List<String>>(
+              stream: _following,
+              builder: (context, snap) {
+                if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                final ids = {...official, ...snap.data!}.toList();
+                return _FollowingList(ids: ids);
+              },
+            ),
           ),
         ]),
       ),

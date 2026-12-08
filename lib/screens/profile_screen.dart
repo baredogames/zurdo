@@ -28,6 +28,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final _following = _service.isFollowing(widget.userId);
 
   bool get _isMe => widget.userId == _service.uid;
+  bool _subiendoFoto = false;
+
+  Future<void> _cambiarFoto(bool tieneFoto) async {
+    final accion = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: const Text('Elegir foto de la galería'),
+            onTap: () => Navigator.pop(ctx, 'elegir'),
+          ),
+          if (tieneFoto)
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: ZColors.rojo),
+              title: const Text('Quitar foto', style: TextStyle(color: ZColors.rojo)),
+              onTap: () => Navigator.pop(ctx, 'quitar'),
+            ),
+        ]),
+      ),
+    );
+    if (accion == null) return;
+    try {
+      if (accion == 'quitar') {
+        await _service.removeProfilePhoto();
+        return;
+      }
+      final file = await _service.pickImage();
+      if (file == null) return;
+      setState(() => _subiendoFoto = true);
+      await _service.setProfilePhoto(file);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _subiendoFoto = false);
+    }
+  }
 
   Future<void> _editar(Map<String, dynamic> u) async {
     final name = TextEditingController(text: u['name'] as String? ?? '');
@@ -72,6 +109,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final name = u['name'] as String? ?? '';
           final handle = u['handle'] as String? ?? '';
           final bio = u['bio'] as String? ?? '';
+          final photoUrl = u['photoUrl'] as String?;
+          final official = u['official'] == true;
           final joined = (u['createdAt'] as Timestamp?)?.toDate();
 
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -126,10 +165,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Positioned(
                 left: 16,
                 bottom: -40,
-                child: Container(
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
-                  padding: const EdgeInsets.all(4),
-                  child: Avatar(name: name, handle: handle, radius: 40),
+                child: GestureDetector(
+                  onTap: _isMe && !_subiendoFoto ? () => _cambiarFoto(photoUrl != null) : null,
+                  child: Stack(children: [
+                    Container(
+                      decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                      padding: const EdgeInsets.all(4),
+                      child: Avatar(name: name, handle: handle, radius: 40, photoUrl: photoUrl),
+                    ),
+                    if (_subiendoFoto)
+                      const Positioned.fill(
+                        child: Padding(
+                          padding: EdgeInsets.all(4),
+                          child: CircleAvatar(
+                            backgroundColor: Colors.black45,
+                            child: CircularProgressIndicator(color: Colors.white),
+                          ),
+                        ),
+                      )
+                    else if (_isMe)
+                      const Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: CircleAvatar(
+                          radius: 15,
+                          backgroundColor: ZColors.morado,
+                          child: Icon(Icons.photo_camera, size: 16, color: Colors.white),
+                        ),
+                      ),
+                  ]),
                 ),
               ),
             ]),
@@ -158,7 +222,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(name, style: zTitle(22)),
+                Row(children: [
+                  Flexible(child: Text(name, style: zTitle(22), overflow: TextOverflow.ellipsis)),
+                  if (official) ...[const SizedBox(width: 6), const OfficialBadge(size: 20)],
+                ]),
                 Text('@$handle', style: const TextStyle(color: ZColors.gris)),
                 if (bio.isNotEmpty) ...[
                   const SizedBox(height: 8),

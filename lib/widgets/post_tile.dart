@@ -1,29 +1,90 @@
 import 'package:flutter/material.dart';
 
 import '../models/post.dart';
+import '../screens/login_screen.dart' show abrirWeb;
 import '../screens/profile_screen.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
+import 'link_card.dart';
 
 const _avatarColors = [ZColors.rojo, ZColors.morado, Color(0xFFB8860B), Color(0xFF2F6B5E)];
 
 class Avatar extends StatelessWidget {
-  const Avatar({super.key, required this.name, required this.handle, this.radius = 22});
+  const Avatar({super.key, required this.name, required this.handle, this.radius = 22, this.photoUrl});
   final String name;
   final String handle;
   final double radius;
+  final String? photoUrl;
 
   @override
   Widget build(BuildContext context) {
     final color = _avatarColors[handle.hashCode.abs() % _avatarColors.length];
     final initial = name.isEmpty ? '?' : name.characters.first.toUpperCase();
+    final letter = Text(initial,
+        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: radius * 0.8));
+    final url = photoUrl;
     return CircleAvatar(
       radius: radius,
       backgroundColor: color,
-      child: Text(initial,
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: radius * 0.8)),
+      child: url == null
+          ? letter
+          : ClipOval(
+              child: Image.network(
+                url,
+                width: radius * 2,
+                height: radius * 2,
+                fit: BoxFit.cover,
+                cacheWidth: (radius * 2 * MediaQuery.devicePixelRatioOf(context)).round(),
+                errorBuilder: (_, __, ___) => letter,
+              ),
+            ),
     );
   }
+}
+
+/// Avatar que lee la foto actual del perfil (así las publicaciones antiguas también la muestran).
+class UserAvatar extends StatefulWidget {
+  const UserAvatar({super.key, required this.userId, required this.name, required this.handle, this.radius = 22});
+  final String userId;
+  final String name;
+  final String handle;
+  final double radius;
+
+  @override
+  State<UserAvatar> createState() => _UserAvatarState();
+}
+
+class _UserAvatarState extends State<UserAvatar> {
+  late var _user = ZurdoService.instance.user(widget.userId);
+
+  @override
+  void didUpdateWidget(covariant UserAvatar old) {
+    super.didUpdateWidget(old);
+    if (old.userId != widget.userId) _user = ZurdoService.instance.user(widget.userId);
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<Map<String, dynamic>?>(
+        stream: _user,
+        builder: (context, snap) => Avatar(
+          name: widget.name,
+          handle: widget.handle,
+          radius: widget.radius,
+          photoUrl: snap.data?['photoUrl'] as String?,
+        ),
+      );
+}
+
+/// Insignia de cuenta oficial de Zurdo.
+class OfficialBadge extends StatelessWidget {
+  const OfficialBadge({super.key, this.size = 16});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: 'Cuenta oficial de Zurdo',
+        child: Icon(Icons.verified, size: size, color: ZColors.morado),
+      );
 }
 
 /// Pide confirmación y bloquea. Devuelve true si se bloqueó.
@@ -62,9 +123,12 @@ String timeAgo(DateTime t) {
 
 /// Lista de publicaciones a partir de un stream.
 class PostList extends StatelessWidget {
-  const PostList({super.key, required this.stream, required this.emptyText});
+  const PostList({super.key, required this.stream, required this.emptyText, this.pinned});
   final Stream<List<Post>> stream;
   final String emptyText;
+
+  /// Publicación fijada que va arriba del todo (cuenta oficial).
+  final Stream<Post?>? pinned;
 
   @override
   Widget build(BuildContext context) {
@@ -81,30 +145,40 @@ class PostList extends StatelessWidget {
         return ValueListenableBuilder<Set<String>>(
           valueListenable: ZurdoService.instance.blocked,
           builder: (context, blocked, _) {
-            final posts = snap.data!.where((p) => !blocked.contains(p.authorId)).toList();
-            if (posts.isEmpty) {
-              return Center(
-                  child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Text(emptyText,
-                          textAlign: TextAlign.center, style: const TextStyle(color: ZColors.gris))));
-            }
-            return ListView.separated(
-              padding: const EdgeInsets.only(bottom: 96),
-              itemCount: posts.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (_, i) => PostTile(post: posts[i]),
+            final all = snap.data!.where((p) => !blocked.contains(p.authorId)).toList();
+            final pinnedStream = pinned;
+            if (pinnedStream == null) return _list(all, null);
+            return StreamBuilder<Post?>(
+              stream: pinnedStream,
+              builder: (context, ps) => _list(all, ps.data),
             );
           },
         );
       },
     );
   }
+
+  Widget _list(List<Post> all, Post? pin) {
+    final posts = pin == null ? all : [pin, ...all.where((p) => p.id != pin.id)];
+    if (posts.isEmpty) {
+      return Center(
+          child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text(emptyText, textAlign: TextAlign.center, style: const TextStyle(color: ZColors.gris))));
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.only(bottom: 96),
+      itemCount: posts.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (_, i) => PostTile(post: posts[i], showPinned: pin != null && i == 0),
+    );
+  }
 }
 
 class PostTile extends StatelessWidget {
-  const PostTile({super.key, required this.post});
+  const PostTile({super.key, required this.post, this.showPinned = false});
   final Post post;
+  final bool showPinned;
 
   void _openProfile(BuildContext context) => Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ProfileScreen(userId: post.authorId, showBack: true)));
@@ -113,14 +187,26 @@ class PostTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final service = ZurdoService.instance;
     final mine = post.authorId == service.uid;
-    return Padding(
+    final canPin = mine && post.official;
+    return Container(
+      color: showPinned ? ZColors.crema.withValues(alpha: 0.6) : null,
       padding: const EdgeInsets.fromLTRB(16, 12, 4, 4),
-      child: Row(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+       if (showPinned)
+        const Padding(
+          padding: EdgeInsets.only(left: 26, bottom: 6),
+          child: Row(children: [
+            Icon(Icons.push_pin, size: 14, color: ZColors.gris),
+            SizedBox(width: 6),
+            Text('Fijado por Zurdo', style: TextStyle(color: ZColors.gris, fontSize: 13)),
+          ]),
+        ),
+       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           GestureDetector(
             onTap: () => _openProfile(context),
-            child: Avatar(name: post.authorName, handle: post.authorHandle),
+            child: UserAvatar(userId: post.authorId, name: post.authorName, handle: post.authorHandle),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -133,6 +219,7 @@ class PostTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                   ),
+                  if (post.official) ...[const SizedBox(width: 3), const OfficialBadge()],
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text('@${post.authorHandle} · ${timeAgo(post.createdAt)}',
@@ -141,10 +228,21 @@ class PostTile extends StatelessWidget {
                   ),
                 ]),
                 const SizedBox(height: 4),
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Text(post.text, style: const TextStyle(fontSize: 15, height: 1.35)),
-                ),
+                if (post.text.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Text(post.text, style: const TextStyle(fontSize: 15, height: 1.35)),
+                  ),
+                if (post.imageUrls.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, right: 12),
+                    child: PostImages(urls: post.imageUrls),
+                  ),
+                if (post.link != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, right: 12),
+                    child: LinkCard(url: post.link!, credit: post.linkCredit, onTap: () => abrirWeb(post.link!)),
+                  ),
                 Row(children: [
                   StreamBuilder<bool>(
                     stream: service.isLiked(post.id),
@@ -167,6 +265,8 @@ class PostTile extends StatelessWidget {
                     onSelected: (v) async {
                       if (v == 'borrar') {
                         await service.deletePost(post.id);
+                      } else if (v == 'fijar' || v == 'desfijar') {
+                        await service.setPinned(post, v == 'fijar');
                       } else if (v == 'denunciar') {
                         await _report(context);
                       } else if (v == 'bloquear' && context.mounted) {
@@ -174,6 +274,11 @@ class PostTile extends StatelessWidget {
                       }
                     },
                     itemBuilder: (_) => [
+                      if (canPin)
+                        PopupMenuItem(
+                          value: showPinned ? 'desfijar' : 'fijar',
+                          child: Text(showPinned ? 'Desfijar' : 'Fijar arriba para todos'),
+                        ),
                       if (mine) const PopupMenuItem(value: 'borrar', child: Text('Borrar')),
                       if (!mine) const PopupMenuItem(value: 'denunciar', child: Text('Denunciar')),
                       if (!mine)
@@ -185,7 +290,8 @@ class PostTile extends StatelessWidget {
             ),
           ),
         ],
-      ),
+       ),
+      ]),
     );
   }
 
@@ -211,4 +317,77 @@ class PostTile extends StatelessWidget {
           .showSnackBar(const SnackBar(content: Text('Gracias, revisaremos la denuncia')));
     }
   }
+}
+
+/// Fotos de una publicación: 1 grande, o una cuadrícula de 2 a 4.
+class PostImages extends StatelessWidget {
+  const PostImages({super.key, required this.urls});
+  final List<String> urls;
+
+  void _open(BuildContext context, int i) => Navigator.of(context).push(MaterialPageRoute(
+      fullscreenDialog: true, builder: (_) => PhotoViewer(urls: urls, initial: i)));
+
+  Widget _img(BuildContext context, int i) => GestureDetector(
+        onTap: () => _open(context, i),
+        child: Image.network(
+          urls[i],
+          fit: BoxFit.cover,
+          cacheWidth: 900,
+          loadingBuilder: (_, child, progress) =>
+              progress == null ? child : Container(color: ZColors.linea),
+          errorBuilder: (_, __, ___) => Container(
+              color: ZColors.linea, child: const Icon(Icons.broken_image_outlined, color: ZColors.gris)),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    const gap = 3.0;
+    Widget grid;
+    if (urls.length == 1) {
+      grid = AspectRatio(aspectRatio: 4 / 3, child: _img(context, 0));
+    } else {
+      final cells = [for (var i = 0; i < urls.length; i++) Expanded(child: _img(context, i))];
+      Widget row(List<Widget> c) => Expanded(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var i = 0; i < c.length; i++) ...[if (i > 0) const SizedBox(width: gap), c[i]],
+          ]));
+      grid = AspectRatio(
+        aspectRatio: 16 / 10,
+        child: urls.length == 2
+            ? Row(crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [cells[0], const SizedBox(width: gap), cells[1]])
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                row([cells[0], cells[1]]),
+                const SizedBox(height: gap),
+                row(cells.sublist(2)),
+              ]),
+      );
+    }
+    return ClipRRect(borderRadius: BorderRadius.circular(14), child: grid);
+  }
+}
+
+/// Visor a pantalla completa con zoom.
+class PhotoViewer extends StatelessWidget {
+  const PhotoViewer({super.key, required this.urls, this.initial = 0});
+  final List<String> urls;
+  final int initial;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+            backgroundColor: Colors.black,
+            foregroundColor: Colors.white,
+            surfaceTintColor: Colors.transparent),
+        body: PageView.builder(
+          controller: PageController(initialPage: initial),
+          itemCount: urls.length,
+          itemBuilder: (_, i) => InteractiveViewer(
+            maxScale: 4,
+            child: Center(child: Image.network(urls[i], fit: BoxFit.contain)),
+          ),
+        ),
+      );
 }

@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/post.dart';
 
@@ -19,9 +21,12 @@ class ZurdoService {
   static final instance = ZurdoService._();
 
   static const maxChars = 280;
+  static const maxImages = 4;
+  static const maxLinkChars = 500;
 
   final _db = FirebaseFirestore.instance;
   final _auth = FirebaseAuth.instance;
+  final _storage = FirebaseStorage.instance;
 
   String get uid => _auth.currentUser!.uid;
   CollectionReference<Map<String, dynamic>> get _posts => _db.collection('posts');
@@ -66,6 +71,14 @@ class ZurdoService {
       await cred.user!.delete();
       rethrow;
     }
+    // Todos empiezan siguiendo a las cuentas oficiales, así nadie ve el inicio vacío.
+    try {
+      for (final id in await _loadOfficialIds()) {
+        if (id != newUid) await toggleFollow(id);
+      }
+    } catch (_) {
+      // No es grave: el feed «Siguiendo» incluye igualmente a las cuentas oficiales.
+    }
   }
 
   Future<void> signIn(String email, String password) =>
@@ -79,16 +92,26 @@ class ZurdoService {
   final blocked = ValueNotifier<Set<String>>({});
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _blockedSub;
 
+  /// Cuentas oficiales de Zurdo (users con official: true, puesto a mano en la consola).
+  final officialIds = ValueNotifier<List<String>>(const []);
+
   void startSession() {
     _blockedSub?.cancel();
     _blockedSub = _users.doc(uid).collection('blocked').snapshots().listen(
         (s) => blocked.value = s.docs.map((d) => d.id).toSet());
+    _loadOfficialIds().then((ids) => officialIds.value = ids).catchError((_) {});
   }
 
   void endSession() {
     _blockedSub?.cancel();
     _blockedSub = null;
     blocked.value = {};
+    officialIds.value = const [];
+  }
+
+  Future<List<String>> _loadOfficialIds() async {
+    final q = await _users.where('official', isEqualTo: true).limit(10).get();
+    return q.docs.map((d) => d.id).toList();
   }
 
   // ---------- Bloquear ----------
@@ -113,9 +136,11 @@ class ZurdoService {
     final myRef = _users.doc(myId);
     final me = (await myRef.get()).data();
 
-    // Mis publicaciones
+    // Mis publicaciones y mis fotos
     final posts = await _posts.where('authorId', isEqualTo: myId).get();
     await _deleteAll(posts.docs.map((d) => d.reference));
+    await _deleteFolder(_storage.ref('posts/$myId'));
+    await _deleteFolder(_storage.ref('avatars/$myId'));
 
     // A quienes sigo: quitarme de sus seguidores y bajar su contador
     final following = await myRef.collection('following').get();
@@ -143,6 +168,21 @@ class ZurdoService {
     await user.delete();
   }
 
+  /// Borra una carpeta de Storage con todo lo que contenga.
+  Future<void> _deleteFolder(Reference folder) async {
+    try {
+      final list = await folder.listAll();
+      for (final item in list.items) {
+        await item.delete();
+      }
+      for (final sub in list.prefixes) {
+        await _deleteFolder(sub);
+      }
+    } catch (_) {
+      // Si no hay nada que borrar, seguimos.
+    }
+  }
+
   Future<void> _deleteAll(Iterable<DocumentReference> refs) async {
     final list = refs.toList();
     for (var i = 0; i < list.length; i += 400) {
@@ -161,6 +201,61 @@ class ZurdoService {
 
   Future<void> updateProfile({required String name, required String bio}) =>
       _users.doc(uid).update({'name': name.trim(), 'bio': bio.trim()});
+
+  // ---------- Fotos ----------
+
+  final _picker = ImagePicker();
+
+  /// Reducimos las fotos al elegirlas: menos espera al subir y menos gasto en Storage.
+  Future<XFile?> pickImage() =>
+      _picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 80);
+
+  Future<List<XFile>> pickImages({int limit = maxImages}) async {
+    if (limit < 1) return const [];
+    final files = limit == 1
+        ? [if (await pickImage() case final f?) f]
+        : await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 80, limit: limit);
+    return files.take(limit).toList();
+  }
+
+  Future<String> _upload(Reference ref, XFile file) async {
+    final ext = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : 'jpg';
+    final type = switch (ext) {
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'gif' => 'image/gif',
+      'heic' || 'heif' => 'image/heic',
+      _ => 'image/jpeg',
+    };
+    final bytes = await file.readAsBytes();
+    if (bytes.length > 5 * 1024 * 1024) throw ZurdoException('La foto es demasiado grande (máx. 5 MB)');
+    await ref.putData(bytes, SettableMetadata(contentType: type));
+    return ref.getDownloadURL();
+  }
+
+  /// Sube la foto de perfil y la guarda en el perfil.
+  Future<void> setProfilePhoto(XFile file) async {
+    // Nombre nuevo cada vez: así nadie ve la foto antigua desde la caché.
+    final ref = _storage.ref('avatars/$uid/${DateTime.now().millisecondsSinceEpoch}.jpg');
+    final url = await _upload(ref, file);
+    final old = (await _users.doc(uid).get()).data()?['photoPath'] as String?;
+    await _users.doc(uid).update({'photoUrl': url, 'photoPath': ref.fullPath});
+    if (old != null && old != ref.fullPath) {
+      try {
+        await _storage.ref(old).delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> removeProfilePhoto() async {
+    final old = (await _users.doc(uid).get()).data()?['photoPath'] as String?;
+    await _users.doc(uid).update({'photoUrl': FieldValue.delete(), 'photoPath': FieldValue.delete()});
+    if (old != null) {
+      try {
+        await _storage.ref(old).delete();
+      } catch (_) {}
+    }
+  }
 
   Stream<List<String>> followingIds() => _users
       .doc(uid)
@@ -208,28 +303,92 @@ class ZurdoService {
         .limit(50));
   }
 
+  /// Publicación fijada por una cuenta oficial: sale la primera en «Para ti».
+  Stream<Post?> pinnedPost() => _posts
+      .where('official', isEqualTo: true)
+      .where('pinned', isEqualTo: true)
+      .limit(1)
+      .snapshots()
+      .map((s) => s.docs.isEmpty ? null : Post.fromDoc(s.docs.first));
+
+  /// Fija una publicación (solo cuentas oficiales) y quita la fijada anterior.
+  Future<void> setPinned(Post post, bool pinned) async {
+    final batch = _db.batch();
+    if (pinned) {
+      final old = await _posts.where('authorId', isEqualTo: uid).where('pinned', isEqualTo: true).get();
+      for (final d in old.docs) {
+        batch.update(d.reference, {'pinned': false});
+      }
+    }
+    batch.update(_posts.doc(post.id), {'pinned': pinned});
+    await batch.commit();
+  }
+
   Stream<List<Post>> userPosts(String userId) => _toPosts(_posts
       .where('authorId', isEqualTo: userId)
       .orderBy('createdAt', descending: true)
       .limit(50));
 
-  Future<void> publish(String text) async {
-    final t = text.trim();
-    if (t.isEmpty) throw ZurdoException('La publicación está vacía');
-    if (t.length > maxChars) throw ZurdoException('Máximo $maxChars caracteres');
-    final me = (await _users.doc(uid).get()).data();
-    if (me == null) throw ZurdoException('No se encontró tu perfil');
-    await _posts.add({
-      'authorId': uid,
-      'authorName': me['name'],
-      'authorHandle': me['handle'],
-      'text': t,
-      'likeCount': 0,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+  static final _urlRe = RegExp(r'https?://[^\s]+', caseSensitive: false);
+
+  /// Devuelve el enlace limpio o lanza un error si no es válido.
+  static String? normalizeLink(String? raw) {
+    var l = raw?.trim() ?? '';
+    if (l.isEmpty) return null;
+    if (!l.toLowerCase().startsWith('http')) l = 'https://$l';
+    final uri = Uri.tryParse(l);
+    if (uri == null || !uri.hasAuthority || !uri.host.contains('.')) {
+      throw ZurdoException('El enlace no es válido');
+    }
+    if (l.length > maxLinkChars) throw ZurdoException('El enlace es demasiado largo');
+    return l;
   }
 
-  Future<void> deletePost(String postId) => _posts.doc(postId).delete();
+  Future<void> publish({
+    required String text,
+    List<XFile> images = const [],
+    String? link,
+    String? linkCredit,
+  }) async {
+    final t = text.trim();
+    // Si no se añadió enlace aparte, usamos el primero que haya en el texto.
+    final l = normalizeLink(link) ?? _urlRe.firstMatch(t)?.group(0);
+    final credit = linkCredit?.trim() ?? '';
+    if (t.isEmpty && images.isEmpty && l == null) throw ZurdoException('La publicación está vacía');
+    if (t.length > maxChars) throw ZurdoException('Máximo $maxChars caracteres');
+    if (images.length > maxImages) throw ZurdoException('Máximo $maxImages fotos');
+    if (credit.length > 80) throw ZurdoException('El autor original es demasiado largo');
+    final me = (await _users.doc(uid).get()).data();
+    if (me == null) throw ZurdoException('No se encontró tu perfil');
+
+    final ref = _posts.doc();
+    final urls = <String>[];
+    try {
+      for (var i = 0; i < images.length; i++) {
+        urls.add(await _upload(_storage.ref('posts/$uid/${ref.id}/$i'), images[i]));
+      }
+      await ref.set({
+        'authorId': uid,
+        'authorName': me['name'],
+        'authorHandle': me['handle'],
+        'text': t,
+        'likeCount': 0,
+        'createdAt': FieldValue.serverTimestamp(),
+        if (urls.isNotEmpty) 'imageUrls': urls,
+        if (l != null) 'link': l,
+        if (l != null && credit.isNotEmpty) 'linkCredit': credit,
+        if (me['official'] == true) 'official': true,
+      });
+    } catch (_) {
+      await _deleteFolder(_storage.ref('posts/$uid/${ref.id}'));
+      rethrow;
+    }
+  }
+
+  Future<void> deletePost(String postId) async {
+    await _posts.doc(postId).delete();
+    await _deleteFolder(_storage.ref('posts/$uid/$postId'));
+  }
 
   Stream<bool> isLiked(String postId) => _posts
       .doc(postId)

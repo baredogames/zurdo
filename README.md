@@ -49,7 +49,11 @@ Archivos que **no están en el repositorio** por seguridad y tendrás que crear 
 | `android/app/google-services.json` y `lib/firebase_options.dart` | Crea tu propio proyecto Firebase de pruebas y ejecuta `flutterfire configure` |
 | `android/key.properties` | Solo para compilar *release*; copia `android/key.properties.example` |
 
-> Las reglas de seguridad de Firestore están en `firestore.rules`. Si las cambias, explica el motivo en el *pull request*: protegen los datos de los usuarios.
+> Las reglas de seguridad están en `firestore.rules` (Firestore) y `storage.rules` (fotos). Si las cambias, explica el motivo en el *pull request*: protegen los datos de los usuarios.
+
+En tu proyecto Firebase de pruebas activa también **Storage** (fotos de perfil y de publicaciones) **antes** de ejecutar `flutterfire configure`, y despliega las reglas con `firebase deploy --only firestore:rules,storage`.
+
+**Cuentas oficiales:** una cuenta se vuelve oficial poniendo a mano `official: true` (booleano) en su documento `users/{uid}` desde la consola de Firebase. Desde la app nadie puede hacerlo. Las cuentas oficiales llevan insignia ✔, aparecen en «Siguiendo» de todo el mundo, los nuevos usuarios las siguen al registrarse y pueden fijar una publicación arriba de «Para ti».
 
 ```bash
 flutter run
