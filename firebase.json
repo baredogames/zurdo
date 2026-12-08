@@ -21,11 +21,29 @@
     ],
     "headers": [
       {
-        "source": "**/*.@(js|wasm|png|jpg|svg|otf|ttf)",
+        "source": "**/*.@(js|html|json)",
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "max-age=604800"
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(wasm|png|jpg|svg|otf|ttf|woff2)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "max-age=86400"
           }
         ]
       }
