@@ -25,6 +25,14 @@ class _PostScreenState extends State<PostScreen> {
   final _focus = FocusNode();
   bool _enviando = false;
 
+  /// Comentario al que se está respondiendo (null = responder a la publicación).
+  Comment? _replyTo;
+
+  void _responder(Comment c) {
+    setState(() => _replyTo = c);
+    _focus.requestFocus();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -44,14 +52,46 @@ class _PostScreenState extends State<PostScreen> {
   Future<void> _enviar(Post post) async {
     setState(() => _enviando = true);
     try {
-      await _service.addComment(post, _text.text);
+      await _service.addComment(post, _text.text, replyTo: _replyTo);
       _text.clear();
       _focus.unfocus();
+      if (mounted) setState(() => _replyTo = null);
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _enviando = false);
     }
+  }
+
+  /// Ordena los comentarios como un hilo: cada respuesta justo debajo del
+  /// comentario al que responde. Devuelve cada comentario con su nivel (0 = raíz).
+  /// Si el comentario respondido se borró, la respuesta pasa a ser raíz.
+  static List<(Comment, int)> _enHilo(List<Comment> comments) {
+    final ids = {for (final c in comments) c.id};
+    final hijos = <String, List<Comment>>{};
+    final raices = <Comment>[];
+    for (final c in comments) {
+      final p = c.parentId;
+      if (p != null && p != c.id && ids.contains(p)) {
+        (hijos[p] ??= []).add(c);
+      } else {
+        raices.add(c);
+      }
+    }
+    final out = <(Comment, int)>[];
+    final vistos = <String>{};
+    void add(Comment c, int depth) {
+      if (!vistos.add(c.id)) return;
+      out.add((c, depth));
+      for (final h in hijos[c.id] ?? const <Comment>[]) {
+        add(h, depth + 1);
+      }
+    }
+
+    for (final r in raices) {
+      add(r, 0);
+    }
+    return out;
   }
 
   @override
@@ -81,11 +121,18 @@ class _PostScreenState extends State<PostScreen> {
                 builder: (context, blocked, _) => StreamBuilder<List<Comment>>(
                   stream: _comments,
                   builder: (context, cs) {
-                    final comments = (cs.data ?? const <Comment>[])
+                    final comments = _enHilo((cs.data ?? const <Comment>[])
                         .where((c) => !blocked.contains(c.authorId))
-                        .toList();
+                        .toList());
                     return ListView(padding: const EdgeInsets.only(bottom: 16), children: [
-                      PostTile(post: post, openOnTap: false, onComment: _focus.requestFocus),
+                      PostTile(
+                        post: post,
+                        openOnTap: false,
+                        onComment: () {
+                          setState(() => _replyTo = null);
+                          _focus.requestFocus();
+                        },
+                      ),
                       const Divider(height: 1),
                       if (cs.hasError)
                         Padding(
@@ -104,9 +151,14 @@ class _PostScreenState extends State<PostScreen> {
                               textAlign: TextAlign.center, style: TextStyle(color: ZColors.gris)),
                         )
                       else
-                        for (final c in comments) ...[
-                          _CommentTile(comment: c, post: post),
-                          const Divider(height: 1, indent: 60),
+                        for (final (c, depth) in comments) ...[
+                          _CommentTile(
+                            comment: c,
+                            post: post,
+                            depth: depth,
+                            onReply: () => _responder(c),
+                          ),
+                          Divider(height: 1, indent: 60 + _indent(depth)),
                         ],
                     ]);
                   },
@@ -114,6 +166,24 @@ class _PostScreenState extends State<PostScreen> {
               ),
             ),
             const Divider(height: 1),
+            if (_replyTo != null)
+              Container(
+                color: ZColors.crema.withValues(alpha: 0.7),
+                padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+                child: Row(children: [
+                  const Icon(Icons.reply, size: 18, color: ZColors.gris),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text('Respondiendo a @${_replyTo!.authorHandle}',
+                        overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris)),
+                  ),
+                  IconButton(
+                    tooltip: 'Cancelar respuesta',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => setState(() => _replyTo = null),
+                  ),
+                ]),
+              ),
             SafeArea(
               top: false,
               child: Padding(
@@ -128,7 +198,7 @@ class _PostScreenState extends State<PostScreen> {
                       maxLength: ZurdoService.maxChars,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
-                        hintText: 'Responde a @${post.authorHandle}',
+                        hintText: 'Responde a @${_replyTo?.authorHandle ?? post.authorHandle}',
                         counterText: '',
                         isDense: true,
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(22)),
@@ -156,10 +226,16 @@ class _PostScreenState extends State<PostScreen> {
   }
 }
 
+/// Sangría de una respuesta según su nivel. A partir del 4.º nivel ya no se
+/// mete más a la derecha, para que se lea bien en el móvil.
+double _indent(int depth) => (depth > 4 ? 4 : depth) * 24.0;
+
 class _CommentTile extends StatelessWidget {
-  const _CommentTile({required this.comment, required this.post});
+  const _CommentTile({required this.comment, required this.post, required this.depth, required this.onReply});
   final Comment comment;
   final Post post;
+  final int depth;
+  final VoidCallback onReply;
 
   @override
   Widget build(BuildContext context) {
@@ -169,12 +245,15 @@ class _CommentTile extends StatelessWidget {
     void openProfile() => Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => ProfileScreen(userId: comment.authorId, showBack: true)));
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 4, 6),
+      padding: EdgeInsets.fromLTRB(16 + _indent(depth), 10, 4, 2),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         GestureDetector(
           onTap: openProfile,
           child: UserAvatar(
-              userId: comment.authorId, name: comment.authorName, handle: comment.authorHandle, radius: 18),
+              userId: comment.authorId,
+              name: comment.authorName,
+              handle: comment.authorHandle,
+              radius: depth == 0 ? 18 : 14),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -190,8 +269,25 @@ class _CommentTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris, fontSize: 13)),
               ),
             ]),
+            if (comment.replyToHandle != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Text('En respuesta a @${comment.replyToHandle}',
+                    style: const TextStyle(color: ZColors.gris, fontSize: 12)),
+              ),
             const SizedBox(height: 2),
             Text(comment.text, style: const TextStyle(fontSize: 15, height: 1.35)),
+            TextButton.icon(
+              onPressed: onReply,
+              style: TextButton.styleFrom(
+                foregroundColor: ZColors.gris,
+                padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 0),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.reply, size: 16),
+              label: const Text('Responder', style: TextStyle(fontSize: 13)),
+            ),
           ]),
         ),
         PopupMenuButton<String>(

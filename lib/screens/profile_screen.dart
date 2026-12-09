@@ -120,7 +120,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final joined = (u['createdAt'] as Timestamp?)?.toDate();
 
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Stack(clipBehavior: Clip.none, children: [
+            // La cabecera mide lo justo para que la foto y su botón de cámara queden
+            // dentro: en Flutter lo que sobresale de un Stack no recibe toques.
+            SizedBox(
+              width: double.infinity,
+              height: 188,
+              child: Stack(children: [
               const CubistBanner(height: 140),
               SafeArea(
                 child: Padding(
@@ -170,10 +175,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               Positioned(
                 left: 16,
-                bottom: -40,
-                child: GestureDetector(
-                  onTap: _isMe && !_subiendoFoto ? () => _cambiarFoto(photoUrl != null) : null,
-                  child: Stack(children: [
+                top: 92,
+                // Solo el icono de la cámara cambia la foto; tocar el círculo no hace nada.
+                child: Stack(clipBehavior: Clip.none, children: [
                     Container(
                       decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
                       padding: const EdgeInsets.all(4),
@@ -190,23 +194,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       )
                     else if (_isMe)
-                      const Positioned(
+                      Positioned(
                         right: 0,
                         bottom: 0,
-                        child: CircleAvatar(
-                          radius: 15,
-                          backgroundColor: ZColors.morado,
-                          child: Icon(Icons.photo_camera, size: 16, color: Colors.white),
+                        child: Tooltip(
+                          message: 'Cambiar foto de perfil',
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => _cambiarFoto(photoUrl != null),
+                              // Zona táctil de 42 px alrededor del icono para acertar con el dedo.
+                              child: const Padding(
+                                padding: EdgeInsets.all(6),
+                                child: CircleAvatar(
+                                  radius: 15,
+                                  backgroundColor: ZColors.morado,
+                                  child: Icon(Icons.photo_camera, size: 16, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                   ]),
-                ),
               ),
-            ]),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Align(
-                alignment: Alignment.centerRight,
+              Positioned(
+                right: 16,
+                top: 148,
                 child: _isMe
                     ? OutlinedButton(onPressed: () => _editar(u), child: const Text('Editar perfil'))
                     : StreamBuilder<bool>(
@@ -224,6 +239,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         },
                       ),
               ),
+            ]),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),

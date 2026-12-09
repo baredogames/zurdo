@@ -475,7 +475,9 @@ class ZurdoService {
       .snapshots()
       .map((s) => s.docs.map(Comment.fromDoc).toList());
 
-  Future<void> addComment(Post post, String text) async {
+  /// Comenta una publicación. Si [replyTo] no es null, responde a ese comentario
+  /// (y se puede responder a una respuesta, sin límite de niveles).
+  Future<void> addComment(Post post, String text, {Comment? replyTo}) async {
     final t = text.trim();
     if (t.isEmpty) throw ZurdoException('El comentario está vacío');
     if (t.length > maxChars) throw ZurdoException('Máximo $maxChars caracteres');
@@ -488,10 +490,17 @@ class ZurdoService {
       'authorHandle': me['handle'],
       'text': t,
       'createdAt': FieldValue.serverTimestamp(),
+      if (replyTo != null) 'parentId': replyTo.id,
+      if (replyTo != null) 'replyToId': replyTo.authorId,
+      if (replyTo != null) 'replyToHandle': replyTo.authorHandle,
     });
     batch.update(_posts.doc(post.id), {'commentCount': FieldValue.increment(1)});
     await batch.commit();
-    if (post.authorId != uid) {
+    // Avisos: a quien escribió el comentario respondido y al dueño de la publicación.
+    if (replyTo != null && replyTo.authorId != uid) {
+      await _notify(replyTo.authorId, type: 'reply', postId: post.id, text: t, me: me);
+    }
+    if (post.authorId != uid && post.authorId != replyTo?.authorId) {
       await _notify(post.authorId, type: 'comment', postId: post.id, text: t, me: me);
     }
   }

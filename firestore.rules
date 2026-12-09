@@ -10,6 +10,16 @@ service cloud.firestore {
     function isOfficial() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('official', false) == true;
     }
+    // El contador solo puede subir o bajar de uno en uno, y nunca por debajo de 0.
+    function step(field) {
+      let antes = resource.data.get(field, 0);
+      let despues = request.resource.data.get(field, 0);
+      return despues is int && despues >= 0
+        && (despues == antes + 1 || despues == antes - 1);
+    }
+    function sube(field) {
+      return request.resource.data.get(field, 0) == resource.data.get(field, 0) + 1;
+    }
     function storageUrl(u) {
       return u is string && u.matches('https://firebasestorage[.]googleapis[.]com/.*');
     }
@@ -26,12 +36,22 @@ service cloud.firestore {
       // Nadie puede hacerse oficial a sí mismo.
       allow create: if signedIn() && request.auth.uid == userId
         && !('official' in request.resource.data);
-      // El dueño edita nombre/bio/foto/contadores; los demás solo el contador de seguidores.
+      // El dueño edita nombre/bio/foto y su contador de «siguiendo» (de uno en uno).
+      // Los demás solo pueden cambiar el contador de seguidores, y solo a la vez que
+      // crean o borran su propio documento en followers/ (es decir, al seguir o dejar de seguir).
       allow update: if signedIn() && (
         (request.auth.uid == userId
-          && onlyChanged(['name', 'bio', 'photoUrl', 'photoPath', 'following', 'followers'])
+          && onlyChanged(['name', 'bio', 'photoUrl', 'photoPath', 'following'])
+          && (request.resource.data.get('following', 0) == resource.data.get('following', 0) || step('following'))
           && (!('photoUrl' in request.resource.data) || storageUrl(request.resource.data.photoUrl)))
-        || onlyChanged(['followers'])
+        || (request.auth.uid != userId
+          && onlyChanged(['followers'])
+          && step('followers')
+          && (sube('followers')
+              ? (!exists(/databases/$(database)/documents/users/$(userId)/followers/$(request.auth.uid))
+                 && existsAfter(/databases/$(database)/documents/users/$(userId)/followers/$(request.auth.uid)))
+              : (exists(/databases/$(database)/documents/users/$(userId)/followers/$(request.auth.uid))
+                 && !existsAfter(/databases/$(database)/documents/users/$(userId)/followers/$(request.auth.uid)))))
       );
       allow delete: if signedIn() && request.auth.uid == userId;
 
@@ -55,7 +75,7 @@ service cloud.firestore {
         allow create: if signedIn()
           && request.auth.uid != userId
           && request.resource.data.fromId == request.auth.uid
-          && request.resource.data.type in ['comment', 'follow']
+          && request.resource.data.type in ['comment', 'reply', 'follow']
           && request.resource.data.read == false
           && (!('text' in request.resource.data) || request.resource.data.text.size() <= 120);
       }
@@ -86,9 +106,16 @@ service cloud.firestore {
             || (request.resource.data.linkCredit is string && request.resource.data.linkCredit.size() <= 80))
         && (!('official' in request.resource.data) || isOfficial());
       allow delete: if signedIn() && resource.data.authorId == request.auth.uid;
+      // «Me gusta»: el contador sube o baja de uno en uno y solo a la vez que
+      // se crea o borra tu propio documento en likes/.
       allow update: if signedIn() && (
-        onlyChanged(['likeCount'])
-        || onlyChanged(['commentCount'])
+        (onlyChanged(['likeCount']) && step('likeCount')
+          && (sube('likeCount')
+              ? (!exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+                 && existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
+              : (exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+                 && !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))))
+        || (onlyChanged(['commentCount']) && step('commentCount'))
         // Las cuentas oficiales pueden fijar sus publicaciones
         || (resource.data.authorId == request.auth.uid && isOfficial()
             && onlyChanged(['pinned']) && request.resource.data.pinned is bool)
@@ -106,7 +133,15 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 280
-          && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text', 'createdAt']);
+          && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text', 'createdAt',
+               'parentId', 'replyToId', 'replyToHandle'])
+          // Respuesta a otro comentario: el comentario respondido debe existir en esta publicación.
+          && (!('parentId' in request.resource.data)
+              || (request.resource.data.parentId is string
+                  && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.parentId))
+                  && request.resource.data.replyToId is string
+                  && request.resource.data.replyToHandle is string
+                  && request.resource.data.replyToHandle.size() <= 15));
         // Lo borra quien lo escribió o el dueño de la publicación
         allow delete: if signedIn() && (
           resource.data.authorId == request.auth.uid

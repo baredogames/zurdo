@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-/// Aviso que recibe un usuario: alguien comentó su publicación o empezó a seguirle.
+/// Aviso que recibe un usuario: alguien comentó su publicación, respondió a su
+/// comentario o empezó a seguirle.
 class AppNotification {
   AppNotification({
     required this.id,
@@ -15,7 +16,7 @@ class AppNotification {
   });
 
   final String id;
-  final String type; // 'comment' o 'follow'
+  final String type; // 'comment', 'reply' o 'follow'
   final String fromId;
   final String fromName;
   final String fromHandle;

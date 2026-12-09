@@ -25,10 +25,16 @@ Más detalles en [TESTERS.md](TESTERS.md).
 
 ## ✨ Funciones
 
-- Publicar mensajes cortos
-- Seguir a otras personas y ver su cronología
-- Responder, dar me gusta y compartir
-- Perfil propio y opción de **eliminar la cuenta** desde la app
+- Publicar mensajes cortos, con hasta 4 fotos o un enlace (por ejemplo, a un vídeo)
+- Seguir a otras personas y ver su cronología («Para ti» y «Siguiendo»)
+- Dar me gusta, comentar y **responder a otros comentarios** (también a respuestas de respuestas)
+- Avisos cuando alguien te comenta, te responde o empieza a seguirte
+- Buscar personas por su @usuario
+- Perfil con foto (se cambia con el icono de la cámara), nombre y biografía
+- Bloquear usuarios y denunciar publicaciones
+- Cuentas oficiales con insignia ✔ y publicación fijada
+- Versión web: [zurdo-baredogames.web.app](https://zurdo-baredogames.web.app)
+- Opción de **eliminar la cuenta** desde la app
 
 ## 🛠️ Tecnología
 

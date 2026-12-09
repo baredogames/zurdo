@@ -8,6 +8,9 @@ class Comment {
     required this.authorHandle,
     required this.text,
     required this.createdAt,
+    this.parentId,
+    this.replyToId,
+    this.replyToHandle,
   });
 
   final String id;
@@ -16,6 +19,11 @@ class Comment {
   final String authorHandle;
   final String text;
   final DateTime createdAt;
+
+  /// Comentario al que responde (null si responde a la publicación).
+  final String? parentId;
+  final String? replyToId;
+  final String? replyToHandle;
 
   factory Comment.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
@@ -26,6 +34,9 @@ class Comment {
       authorHandle: d['authorHandle'] as String? ?? '',
       text: d['text'] as String? ?? '',
       createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      parentId: d['parentId'] as String?,
+      replyToId: d['replyToId'] as String?,
+      replyToHandle: d['replyToHandle'] as String?,
     );
   }
 }
