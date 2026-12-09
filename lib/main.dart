@@ -22,6 +22,28 @@ class ZurdoApp extends StatelessWidget {
       title: 'Zurdo',
       debugShowCheckedModeBanner: false,
       theme: buildZurdoTheme(),
+      // En pantallas anchas (la web en un PC) la app se ve centrada con ancho de
+      // móvil, como X; si no, las fotos y vistas previas salen enormes.
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        if (mq.size.width <= _anchoMax) return child!;
+        return ColoredBox(
+          color: ZColors.crema,
+          child: Center(
+            child: Container(
+              width: _anchoMax,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border.symmetric(vertical: BorderSide(color: ZColors.linea)),
+              ),
+              child: MediaQuery(
+                data: mq.copyWith(size: Size(_anchoMax, mq.size.height)),
+                child: child!,
+              ),
+            ),
+          ),
+        );
+      },
       home: StreamBuilder<User?>(
         stream: FirebaseAuth.instance.authStateChanges(),
         builder: (context, snap) {
@@ -34,3 +56,6 @@ class ZurdoApp extends StatelessWidget {
     );
   }
 }
+
+/// Ancho máximo de la app en pantallas grandes.
+const double _anchoMax = 600;
