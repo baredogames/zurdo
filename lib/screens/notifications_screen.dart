@@ -29,7 +29,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   void _open(AppNotification n) {
-    final page = n.type == 'comment' && n.postId != null
+    final page = (n.type == 'comment' || n.type == 'reply' || n.type == 'repost') && n.postId != null
         ? PostScreen(postId: n.postId!)
         : ProfileScreen(userId: n.fromId, showBack: true);
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
@@ -58,7 +58,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 child: Padding(
                   padding: EdgeInsets.all(32),
                   child: Text(
-                    'Aquí verás quién comenta tus publicaciones y quién empieza a seguirte.',
+                    'Aquí verás quién comenta tus publicaciones, quién responde a tus comentarios y quién empieza a seguirte.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: ZColors.gris),
                   ),
@@ -70,7 +70,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               separatorBuilder: (_, __) => const Divider(height: 1),
               itemBuilder: (_, i) {
                 final n = list[i];
-                final isComment = n.type == 'comment';
+                final isReply = n.type == 'reply';
+                final isRepost = n.type == 'repost';
+                final isComment = n.type == 'comment' || isReply;
                 return ListTile(
                   tileColor: n.read ? null : ZColors.crema.withValues(alpha: 0.7),
                   onTap: () => _open(n),
@@ -81,18 +83,32 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       bottom: -4,
                       child: CircleAvatar(
                         radius: 11,
-                        backgroundColor: isComment ? ZColors.morado : ZColors.rojo,
-                        child: Icon(isComment ? Icons.chat_bubble : Icons.person_add,
+                        backgroundColor: isComment || isRepost ? ZColors.morado : ZColors.rojo,
+                        child: Icon(
+                            isRepost
+                                ? Icons.repeat
+                                : isReply
+                                    ? Icons.reply
+                                    : isComment
+                                        ? Icons.chat_bubble
+                                        : Icons.person_add,
                             size: 12, color: Colors.white),
                       ),
                     ),
                   ]),
                   title: Text.rich(TextSpan(children: [
                     TextSpan(text: n.fromName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    TextSpan(text: isComment ? ' comentó tu publicación' : ' empezó a seguirte'),
+                    TextSpan(
+                        text: isRepost
+                            ? ' compartió lo que escribiste'
+                            : isReply
+                            ? ' respondió a tu comentario'
+                            : isComment
+                                ? ' comentó tu publicación'
+                                : ' empezó a seguirte'),
                   ])),
                   subtitle: Text(
-                    isComment && (n.text ?? '').isNotEmpty
+                    (isComment || isRepost) && (n.text ?? '').isNotEmpty
                         ? '«${n.text}» · ${timeAgo(n.createdAt)}'
                         : '@${n.fromHandle} · ${timeAgo(n.createdAt)}',
                     maxLines: 2,

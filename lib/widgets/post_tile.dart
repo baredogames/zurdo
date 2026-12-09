@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/comment.dart';
 import '../models/post.dart';
 import '../screens/login_screen.dart' show abrirWeb;
 import '../screens/post_screen.dart';
@@ -215,6 +216,18 @@ class PostTile extends StatelessWidget {
             Text('Fijado por Zurdo', style: TextStyle(color: ZColors.gris, fontSize: 13)),
           ]),
         ),
+       if (post.isPlainRepost)
+        Padding(
+          padding: const EdgeInsets.only(left: 26, bottom: 6),
+          child: Row(children: [
+            const Icon(Icons.repeat, size: 15, color: ZColors.gris),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(mine ? 'Has compartido' : '${post.authorName} ha compartido',
+                  overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris, fontSize: 13)),
+            ),
+          ]),
+        ),
        Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -257,6 +270,11 @@ class PostTile extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 8, right: 12),
                     child: LinkCard(url: post.link!, credit: post.linkCredit, onTap: () => abrirWeb(post.link!)),
                   ),
+                if (post.quote != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, right: 12),
+                    child: QuoteCard(quote: post.quote!),
+                  ),
                 Row(children: [
                   StreamBuilder<bool>(
                     stream: service.isLiked(post.id),
@@ -279,6 +297,14 @@ class PostTile extends StatelessWidget {
                         foregroundColor: ZColors.gris, padding: const EdgeInsets.symmetric(horizontal: 4)),
                     icon: const Icon(Icons.chat_bubble_outline, size: 19),
                     label: Text('${post.commentCount}'),
+                  ),
+                  const SizedBox(width: 12),
+                  IconButton(
+                    tooltip: 'Compartir',
+                    visualDensity: VisualDensity.compact,
+                    color: ZColors.gris,
+                    onPressed: () => compartir(context, post: post),
+                    icon: const Icon(Icons.repeat, size: 21),
                   ),
                   const Spacer(),
                   PopupMenuButton<String>(
@@ -416,4 +442,108 @@ class PhotoViewer extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Pide una cita opcional y comparte la publicación (o el comentario) como un retweet.
+Future<void> compartir(BuildContext context, {required Post post, Comment? comment}) async {
+  final original = comment == null && post.isPlainRepost ? post.quote! : null;
+  final quien = comment?.authorHandle ?? original?.authorHandle ?? post.authorHandle;
+  final texto = comment?.text ?? original?.text ?? post.text;
+  final controller = TextEditingController();
+  final cita = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(comment == null ? 'Compartir publicación' : 'Compartir comentario'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: ZurdoService.maxChars,
+          minLines: 1,
+          maxLines: 4,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(hintText: 'Añade un comentario (opcional)'),
+        ),
+        Text('@$quien: $texto',
+            maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris)),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(ctx, controller.text),
+          style: FilledButton.styleFrom(minimumSize: const Size(96, 40)),
+          icon: const Icon(Icons.repeat, size: 18),
+          label: const Text('Compartir'),
+        ),
+      ],
+    ),
+  );
+  controller.dispose();
+  if (cita == null) return;
+  try {
+    await ZurdoService.instance.repost(post: post, comment: comment, text: cita);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Compartido en tu perfil')));
+    }
+  } catch (e) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+  }
+}
+
+/// Recuadro con la publicación o el comentario compartido. Al tocarlo, abre el original.
+class QuoteCard extends StatelessWidget {
+  const QuoteCard({super.key, required this.quote});
+  final Quote quote;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => PostScreen(postId: quote.postId))),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          border: Border.all(color: ZColors.linea),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Flexible(
+              child: Text(quote.authorName,
+                  overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text('@${quote.authorHandle}',
+                  overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris)),
+            ),
+          ]),
+          if (quote.isComment)
+            const Text('Comentario', style: TextStyle(color: ZColors.gris, fontSize: 12)),
+          if (quote.text.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(quote.text, maxLines: 6, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15, height: 1.35)),
+          ],
+          if (quote.imageUrl != null) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.network(
+                quote.imageUrl!,
+                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+                height: 140,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                cacheWidth: 700,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
 }
