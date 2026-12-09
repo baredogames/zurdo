@@ -16,7 +16,7 @@ class AppNotification {
   });
 
   final String id;
-  final String type; // 'comment', 'reply' o 'follow'
+  final String type; // 'comment', 'reply', 'repost' o 'follow'
   final String fromId;
   final String fromName;
   final String fromHandle;

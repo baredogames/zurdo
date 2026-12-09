@@ -28,6 +28,8 @@ Más detalles en [TESTERS.md](TESTERS.md).
 - Publicar mensajes cortos, con hasta 4 fotos o un enlace (por ejemplo, a un vídeo)
 - Seguir a otras personas y ver su cronología («Para ti» y «Siguiendo»)
 - Dar me gusta, comentar y **responder a otros comentarios** (también a respuestas de respuestas)
+- Me gusta en comentarios y respuestas
+- **Compartir** (como un retweet) publicaciones, comentarios y respuestas, con cita opcional
 - Avisos cuando alguien te comenta, te responde o empieza a seguirte
 - Buscar personas por su @usuario
 - Perfil con foto (se cambia con el icono de la cámara), nombre y biografía

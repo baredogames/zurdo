@@ -1,5 +1,58 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+/// Lo que se comparte al hacer «Compartir»: una publicación o un comentario de otra persona.
+class Quote {
+  Quote({
+    required this.postId,
+    required this.authorId,
+    required this.authorName,
+    required this.authorHandle,
+    required this.text,
+    this.commentId,
+    this.imageUrl,
+  });
+
+  /// Publicación original (si se comparte un comentario, la publicación donde está).
+  final String postId;
+
+  /// Comentario o respuesta compartido (null si se comparte la publicación).
+  final String? commentId;
+  final String authorId;
+  final String authorName;
+  final String authorHandle;
+  final String text;
+
+  /// Primera foto de la publicación original, para la vista previa.
+  final String? imageUrl;
+
+  bool get isComment => commentId != null;
+
+  Map<String, dynamic> toMap() => {
+        'postId': postId,
+        if (commentId != null) 'commentId': commentId,
+        'authorId': authorId,
+        'authorName': authorName,
+        'authorHandle': authorHandle,
+        'text': text,
+        if (imageUrl != null) 'imageUrl': imageUrl,
+      };
+
+  static Quote? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final postId = raw['postId'];
+    if (postId is! String) return null;
+    return Quote(
+      postId: postId,
+      commentId: raw['commentId'] as String?,
+      authorId: raw['authorId'] as String? ?? '',
+      authorName: raw['authorName'] as String? ?? '',
+      authorHandle: raw['authorHandle'] as String? ?? '',
+      text: raw['text'] as String? ?? '',
+      imageUrl: raw['imageUrl'] as String?,
+    );
+  }
+}
+
 class Post {
   Post({
     required this.id,
@@ -14,6 +67,7 @@ class Post {
     this.link,
     this.linkCredit,
     this.official = false,
+    this.quote,
   });
 
   final String id;
@@ -37,6 +91,12 @@ class Post {
   /// Publicación de una cuenta oficial de Zurdo.
   final bool official;
 
+  /// Publicación o comentario que se comparte (como un retweet). Con texto propio, es una cita.
+  final Quote? quote;
+
+  /// Compartido sin añadir nada: solo muestra lo original.
+  bool get isPlainRepost => quote != null && text.isEmpty && imageUrls.isEmpty && link == null;
+
   factory Post.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
     return Post(
@@ -53,6 +113,7 @@ class Post {
       link: d['link'] as String?,
       linkCredit: d['linkCredit'] as String?,
       official: d['official'] as bool? ?? false,
+      quote: Quote.fromMap(d['quote']),
     );
   }
 }

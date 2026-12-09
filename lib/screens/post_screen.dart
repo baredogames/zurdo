@@ -230,6 +230,14 @@ class _PostScreenState extends State<PostScreen> {
 /// mete más a la derecha, para que se lea bien en el móvil.
 double _indent(int depth) => (depth > 4 ? 4 : depth) * 24.0;
 
+/// Estilo de los botones pequeños de cada comentario.
+final _accion = TextButton.styleFrom(
+  foregroundColor: ZColors.gris,
+  padding: EdgeInsets.zero,
+  minimumSize: const Size(0, 32),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
 class _CommentTile extends StatelessWidget {
   const _CommentTile({required this.comment, required this.post, required this.depth, required this.onReply});
   final Comment comment;
@@ -277,17 +285,35 @@ class _CommentTile extends StatelessWidget {
               ),
             const SizedBox(height: 2),
             Text(comment.text, style: const TextStyle(fontSize: 15, height: 1.35)),
-            TextButton.icon(
-              onPressed: onReply,
-              style: TextButton.styleFrom(
-                foregroundColor: ZColors.gris,
-                padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 0),
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            Row(children: [
+              TextButton.icon(
+                onPressed: onReply,
+                style: _accion,
+                icon: const Icon(Icons.reply, size: 16),
+                label: const Text('Responder', style: TextStyle(fontSize: 13)),
               ),
-              icon: const Icon(Icons.reply, size: 16),
-              label: const Text('Responder', style: TextStyle(fontSize: 13)),
-            ),
+              const SizedBox(width: 14),
+              StreamBuilder<bool>(
+                stream: service.isCommentLiked(post.id, comment.id),
+                builder: (context, snap) {
+                  final liked = snap.data ?? false;
+                  return TextButton.icon(
+                    onPressed: () => service.toggleCommentLike(post.id, comment.id),
+                    style: _accion.copyWith(
+                        foregroundColor: WidgetStatePropertyAll(liked ? ZColors.rojo : ZColors.gris)),
+                    icon: Icon(liked ? Icons.favorite : Icons.favorite_border, size: 16),
+                    label: Text('${comment.likeCount}', style: const TextStyle(fontSize: 13)),
+                  );
+                },
+              ),
+              const SizedBox(width: 14),
+              TextButton.icon(
+                onPressed: () => compartir(context, post: post, comment: comment),
+                style: _accion,
+                icon: const Icon(Icons.repeat, size: 16),
+                label: const Text('Compartir', style: TextStyle(fontSize: 13)),
+              ),
+            ]),
           ]),
         ),
         PopupMenuButton<String>(

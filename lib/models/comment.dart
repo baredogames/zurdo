@@ -11,6 +11,7 @@ class Comment {
     this.parentId,
     this.replyToId,
     this.replyToHandle,
+    this.likeCount = 0,
   });
 
   final String id;
@@ -24,6 +25,7 @@ class Comment {
   final String? parentId;
   final String? replyToId;
   final String? replyToHandle;
+  final int likeCount;
 
   factory Comment.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
@@ -37,6 +39,7 @@ class Comment {
       parentId: d['parentId'] as String?,
       replyToId: d['replyToId'] as String?,
       replyToHandle: d['replyToHandle'] as String?,
+      likeCount: (d['likeCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

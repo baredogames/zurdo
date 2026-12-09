@@ -75,7 +75,7 @@ service cloud.firestore {
         allow create: if signedIn()
           && request.auth.uid != userId
           && request.resource.data.fromId == request.auth.uid
-          && request.resource.data.type in ['comment', 'reply', 'follow']
+          && request.resource.data.type in ['comment', 'reply', 'repost', 'follow']
           && request.resource.data.read == false
           && (!('text' in request.resource.data) || request.resource.data.text.size() <= 120);
       }
@@ -89,11 +89,27 @@ service cloud.firestore {
         && request.resource.data.text.size() <= 280
         && request.resource.data.likeCount == 0
         && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text',
-             'likeCount', 'createdAt', 'imageUrls', 'link', 'linkCredit', 'official'])
-        // Texto, foto o enlace: al menos una de las tres cosas
+             'likeCount', 'createdAt', 'imageUrls', 'link', 'linkCredit', 'official', 'quote'])
+        // Texto, foto, enlace o algo compartido: al menos una de esas cosas
         && (request.resource.data.text.size() > 0
             || 'imageUrls' in request.resource.data
-            || 'link' in request.resource.data)
+            || 'link' in request.resource.data
+            || 'quote' in request.resource.data)
+        // Compartir (retweet): la publicación original tiene que existir
+        && (!('quote' in request.resource.data)
+            || (request.resource.data.quote is map
+                && request.resource.data.quote.keys().hasOnly(['postId', 'commentId', 'authorId',
+                     'authorName', 'authorHandle', 'text', 'imageUrl'])
+                && request.resource.data.quote.postId is string
+                && exists(/databases/$(database)/documents/posts/$(request.resource.data.quote.postId))
+                && request.resource.data.quote.authorId is string
+                && request.resource.data.quote.authorHandle is string
+                && request.resource.data.quote.text is string
+                && request.resource.data.quote.text.size() <= 500
+                && (!('commentId' in request.resource.data.quote)
+                    || exists(/databases/$(database)/documents/posts/$(request.resource.data.quote.postId)/comments/$(request.resource.data.quote.commentId)))
+                && (!('imageUrl' in request.resource.data.quote)
+                    || storageUrl(request.resource.data.quote.imageUrl))))
         && (!('imageUrls' in request.resource.data)
             || (request.resource.data.imageUrls is list
                 && request.resource.data.imageUrls.size() >= 1
@@ -134,7 +150,8 @@ service cloud.firestore {
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 280
           && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text', 'createdAt',
-               'parentId', 'replyToId', 'replyToHandle'])
+               'parentId', 'replyToId', 'replyToHandle', 'likeCount'])
+          && (!('likeCount' in request.resource.data) || request.resource.data.likeCount == 0)
           // Respuesta a otro comentario: el comentario respondido debe existir en esta publicación.
           && (!('parentId' in request.resource.data)
               || (request.resource.data.parentId is string
@@ -142,6 +159,18 @@ service cloud.firestore {
                   && request.resource.data.replyToId is string
                   && request.resource.data.replyToHandle is string
                   && request.resource.data.replyToHandle.size() <= 15));
+        // «Me gusta» en comentarios: igual que en las publicaciones
+        allow update: if signedIn()
+          && onlyChanged(['likeCount']) && step('likeCount')
+          && (sube('likeCount')
+              ? (!exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+                 && existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)))
+              : (exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+                 && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))));
+        match /likes/{likerId} {
+          allow read: if signedIn();
+          allow write: if signedIn() && request.auth.uid == likerId;
+        }
         // Lo borra quien lo escribió o el dueño de la publicación
         allow delete: if signedIn() && (
           resource.data.authorId == request.auth.uid

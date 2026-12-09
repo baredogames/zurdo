@@ -396,17 +396,21 @@ class ZurdoService {
     return l;
   }
 
-  Future<void> publish({
+  /// Publica y devuelve el id de la publicación nueva.
+  Future<String> publish({
     required String text,
     List<XFile> images = const [],
     String? link,
     String? linkCredit,
+    Quote? quote,
   }) async {
     final t = text.trim();
     // Si no se añadió enlace aparte, usamos el primero que haya en el texto.
     final l = normalizeLink(link) ?? _urlRe.firstMatch(t)?.group(0);
     final credit = linkCredit?.trim() ?? '';
-    if (t.isEmpty && images.isEmpty && l == null) throw ZurdoException('La publicación está vacía');
+    if (t.isEmpty && images.isEmpty && l == null && quote == null) {
+      throw ZurdoException('La publicación está vacía');
+    }
     if (t.length > maxChars) throw ZurdoException('Máximo $maxChars caracteres');
     if (images.length > maxImages) throw ZurdoException('Máximo $maxImages fotos');
     if (credit.length > 80) throw ZurdoException('El autor original es demasiado largo');
@@ -430,10 +434,45 @@ class ZurdoService {
         if (l != null) 'link': l,
         if (l != null && credit.isNotEmpty) 'linkCredit': credit,
         if (me['official'] == true) 'official': true,
+        if (quote != null) 'quote': quote.toMap(),
       });
     } catch (_) {
       await _deleteFolder(_storage.ref('posts/$uid/${ref.id}'));
       rethrow;
+    }
+    return ref.id;
+  }
+
+  /// Comparte (como un retweet) una publicación o, si [comment] no es null, un
+  /// comentario o respuesta de esa publicación. [text] es la cita opcional.
+  Future<void> repost({required Post post, Comment? comment, String text = ''}) async {
+    final Quote quote;
+    if (comment != null) {
+      quote = Quote(
+        postId: post.id,
+        commentId: comment.id,
+        authorId: comment.authorId,
+        authorName: comment.authorName,
+        authorHandle: comment.authorHandle,
+        text: comment.text,
+      );
+    } else if (post.isPlainRepost) {
+      // Compartir algo que ya era un «compartido» comparte lo original.
+      quote = post.quote!;
+    } else {
+      quote = Quote(
+        postId: post.id,
+        authorId: post.authorId,
+        authorName: post.authorName,
+        authorHandle: post.authorHandle,
+        text: post.text.isNotEmpty ? post.text : (post.link ?? ''),
+        imageUrl: post.imageUrls.isEmpty ? null : post.imageUrls.first,
+      );
+    }
+    final newId = await publish(text: text, quote: quote);
+    if (quote.authorId != uid) {
+      await _notify(quote.authorId,
+          type: 'repost', postId: newId, text: text.trim().isEmpty ? quote.text : text.trim());
     }
   }
 
@@ -512,6 +551,29 @@ class ZurdoService {
     batch.update(_posts.doc(postId), {'commentCount': FieldValue.increment(-1)});
     await batch.commit();
   }
+
+  // ---------- «Me gusta» en comentarios y respuestas ----------
+
+  DocumentReference<Map<String, dynamic>> _commentRef(String postId, String commentId) =>
+      _posts.doc(postId).collection('comments').doc(commentId);
+
+  Stream<bool> isCommentLiked(String postId, String commentId) => _commentRef(postId, commentId)
+      .collection('likes')
+      .doc(uid)
+      .snapshots()
+      .map((d) => d.exists);
+
+  Future<void> toggleCommentLike(String postId, String commentId) => _db.runTransaction((tx) async {
+        final ref = _commentRef(postId, commentId);
+        final likeRef = ref.collection('likes').doc(uid);
+        final liked = (await tx.get(likeRef)).exists;
+        if (liked) {
+          tx.delete(likeRef);
+        } else {
+          tx.set(likeRef, {'at': FieldValue.serverTimestamp()});
+        }
+        tx.update(ref, {'likeCount': FieldValue.increment(liked ? -1 : 1)});
+      });
 
   // ---------- Avisos ----------
 
