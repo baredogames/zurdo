@@ -25,6 +25,9 @@ class _PostScreenState extends State<PostScreen> {
   final _focus = FocusNode();
   bool _enviando = false;
 
+  /// Comentario al que estoy respondiendo (null = respondo a la publicación).
+  Comment? _replyTo;
+
   @override
   void initState() {
     super.initState();
@@ -44,14 +47,50 @@ class _PostScreenState extends State<PostScreen> {
   Future<void> _enviar(Post post) async {
     setState(() => _enviando = true);
     try {
-      await _service.addComment(post, _text.text);
+      await _service.addComment(post, _text.text, replyTo: _replyTo);
       _text.clear();
       _focus.unfocus();
+      if (mounted) setState(() => _replyTo = null);
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _enviando = false);
     }
+  }
+
+  void _responder(Comment c) {
+    setState(() => _replyTo = c);
+    _focus.requestFocus();
+  }
+
+  /// Ordena los comentarios en hilos: cada respuesta va justo debajo de su
+  /// comentario, con su nivel de sangría. Si el comentario original se borró
+  /// (o es de alguien bloqueado), la respuesta queda como comentario suelto.
+  static List<(Comment, int)> _hilos(List<Comment> comments) {
+    final ids = {for (final c in comments) c.id};
+    final hijos = <String, List<Comment>>{};
+    final raices = <Comment>[];
+    for (final c in comments) {
+      final p = c.parentId;
+      if (p != null && ids.contains(p) && p != c.id) {
+        (hijos[p] ??= []).add(c);
+      } else {
+        raices.add(c);
+      }
+    }
+    final out = <(Comment, int)>[];
+    final vistos = <String>{};
+    void add(Comment c, int nivel) {
+      if (!vistos.add(c.id)) return;
+      out.add((c, nivel));
+      for (final h in hijos[c.id] ?? const <Comment>[]) {
+        add(h, nivel + 1);
+      }
+    }
+    for (final r in raices) {
+      add(r, 0);
+    }
+    return out;
   }
 
   @override
@@ -104,9 +143,14 @@ class _PostScreenState extends State<PostScreen> {
                               textAlign: TextAlign.center, style: TextStyle(color: ZColors.gris)),
                         )
                       else
-                        for (final c in comments) ...[
-                          _CommentTile(comment: c, post: post),
-                          const Divider(height: 1, indent: 60),
+                        for (final (c, nivel) in _hilos(comments)) ...[
+                          _CommentTile(
+                            comment: c,
+                            post: post,
+                            depth: nivel,
+                            onReply: () => _responder(c),
+                          ),
+                          Divider(height: 1, indent: 60 + _CommentTile.indentFor(nivel)),
                         ],
                     ]);
                   },
@@ -114,6 +158,24 @@ class _PostScreenState extends State<PostScreen> {
               ),
             ),
             const Divider(height: 1),
+            if (_replyTo != null)
+              Container(
+                color: ZColors.crema.withValues(alpha: 0.7),
+                padding: const EdgeInsets.only(left: 16),
+                child: Row(children: [
+                  const Icon(Icons.reply, size: 18, color: ZColors.gris),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text('Respondiendo a @${_replyTo!.authorHandle}',
+                        overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris)),
+                  ),
+                  IconButton(
+                    tooltip: 'Cancelar respuesta',
+                    icon: const Icon(Icons.close, size: 18, color: ZColors.gris),
+                    onPressed: () => setState(() => _replyTo = null),
+                  ),
+                ]),
+              ),
             SafeArea(
               top: false,
               child: Padding(
@@ -128,7 +190,7 @@ class _PostScreenState extends State<PostScreen> {
                       maxLength: ZurdoService.maxChars,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
-                        hintText: 'Responde a @${post.authorHandle}',
+                        hintText: 'Responde a @${_replyTo?.authorHandle ?? post.authorHandle}',
                         counterText: '',
                         isDense: true,
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(22)),
@@ -157,9 +219,15 @@ class _PostScreenState extends State<PostScreen> {
 }
 
 class _CommentTile extends StatelessWidget {
-  const _CommentTile({required this.comment, required this.post});
+  const _CommentTile({required this.comment, required this.post, required this.onReply, this.depth = 0});
   final Comment comment;
   final Post post;
+  final VoidCallback onReply;
+  final int depth;
+
+  /// La sangría crece hasta 4 niveles; a partir de ahí se queda fija para que
+  /// los hilos largos no se salgan de la pantalla (sigue poniendo «Respondiendo a @…»).
+  static double indentFor(int depth) => (depth > 4 ? 4 : depth) * 22.0;
 
   @override
   Widget build(BuildContext context) {
@@ -169,12 +237,15 @@ class _CommentTile extends StatelessWidget {
     void openProfile() => Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => ProfileScreen(userId: comment.authorId, showBack: true)));
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 4, 6),
+      padding: EdgeInsets.fromLTRB(16 + indentFor(depth), 10, 4, 0),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         GestureDetector(
           onTap: openProfile,
           child: UserAvatar(
-              userId: comment.authorId, name: comment.authorName, handle: comment.authorHandle, radius: 18),
+              userId: comment.authorId,
+              name: comment.authorName,
+              handle: comment.authorHandle,
+              radius: depth > 0 ? 15 : 18),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -190,8 +261,23 @@ class _CommentTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris, fontSize: 13)),
               ),
             ]),
+            if (comment.replyToHandle != null)
+              Text('Respondiendo a @${comment.replyToHandle}',
+                  overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris, fontSize: 13)),
             const SizedBox(height: 2),
             Text(comment.text, style: const TextStyle(fontSize: 15, height: 1.35)),
+            TextButton.icon(
+              onPressed: onReply,
+              icon: const Icon(Icons.reply, size: 16),
+              label: const Text('Responder'),
+              style: TextButton.styleFrom(
+                foregroundColor: ZColors.gris,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
           ]),
         ),
         PopupMenuButton<String>(

@@ -8,6 +8,8 @@ class Comment {
     required this.authorHandle,
     required this.text,
     required this.createdAt,
+    this.parentId,
+    this.replyToHandle,
   });
 
   final String id;
@@ -16,6 +18,14 @@ class Comment {
   final String authorHandle;
   final String text;
   final DateTime createdAt;
+
+  /// Comentario al que responde (null si responde directamente a la publicación).
+  final String? parentId;
+
+  /// @ de la persona a la que responde, para mostrar «Respondiendo a @…».
+  final String? replyToHandle;
+
+  bool get isReply => parentId != null;
 
   factory Comment.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
@@ -26,6 +36,8 @@ class Comment {
       authorHandle: d['authorHandle'] as String? ?? '',
       text: d['text'] as String? ?? '',
       createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      parentId: d['parentId'] as String?,
+      replyToHandle: d['replyToHandle'] as String?,
     );
   }
 }

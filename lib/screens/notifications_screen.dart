@@ -89,7 +89,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ]),
                   title: Text.rich(TextSpan(children: [
                     TextSpan(text: n.fromName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    TextSpan(text: isComment ? ' comentó tu publicación' : ' empezó a seguirte'),
+                    TextSpan(
+                        text: !isComment
+                            ? ' empezó a seguirte'
+                            : n.reply
+                                ? ' respondió a tu comentario'
+                                : ' comentó tu publicación'),
                   ])),
                   subtitle: Text(
                     isComment && (n.text ?? '').isNotEmpty

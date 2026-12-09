@@ -475,7 +475,9 @@ class ZurdoService {
       .snapshots()
       .map((s) => s.docs.map(Comment.fromDoc).toList());
 
-  Future<void> addComment(Post post, String text) async {
+  /// Comenta la publicación o, si se pasa [replyTo], responde a ese comentario
+  /// (que a su vez puede ser una respuesta: los hilos pueden ser tan largos como se quiera).
+  Future<void> addComment(Post post, String text, {Comment? replyTo}) async {
     final t = text.trim();
     if (t.isEmpty) throw ZurdoException('El comentario está vacío');
     if (t.length > maxChars) throw ZurdoException('Máximo $maxChars caracteres');
@@ -488,10 +490,17 @@ class ZurdoService {
       'authorHandle': me['handle'],
       'text': t,
       'createdAt': FieldValue.serverTimestamp(),
+      if (replyTo != null) 'parentId': replyTo.id,
+      if (replyTo != null) 'replyToHandle': replyTo.authorHandle,
     });
     batch.update(_posts.doc(post.id), {'commentCount': FieldValue.increment(1)});
     await batch.commit();
-    if (post.authorId != uid) {
+    // Aviso a quien escribió el comentario al que respondo…
+    if (replyTo != null && replyTo.authorId != uid) {
+      await _notify(replyTo.authorId, type: 'comment', reply: true, postId: post.id, text: t, me: me);
+    }
+    // …y al autor de la publicación (sin avisarle dos veces).
+    if (post.authorId != uid && post.authorId != replyTo?.authorId) {
       await _notify(post.authorId, type: 'comment', postId: post.id, text: t, me: me);
     }
   }
@@ -510,13 +519,17 @@ class ZurdoService {
       _users.doc(uid).collection('notifications');
 
   /// Deja un aviso a otra persona. Si falla, no molesta al usuario.
-  Future<void> _notify(String toId, {required String type, String? postId, String? text, Map<String, dynamic>? me}) async {
+  /// Las respuestas van como type 'comment' con reply: true, para que las
+  /// versiones antiguas de la app las sigan mostrando como comentario.
+  Future<void> _notify(String toId,
+      {required String type, bool reply = false, String? postId, String? text, Map<String, dynamic>? me}) async {
     if (toId == uid) return;
     try {
       me ??= (await _users.doc(uid).get()).data();
       if (me == null) return;
       await _users.doc(toId).collection('notifications').add({
         'type': type,
+        if (reply) 'reply': true,
         'fromId': uid,
         'fromName': me['name'],
         'fromHandle': me['handle'],

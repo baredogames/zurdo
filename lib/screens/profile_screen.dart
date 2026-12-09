@@ -171,36 +171,45 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Positioned(
                 left: 16,
                 bottom: -40,
-                child: GestureDetector(
-                  onTap: _isMe && !_subiendoFoto ? () => _cambiarFoto(photoUrl != null) : null,
-                  child: Stack(children: [
-                    Container(
-                      decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
-                      padding: const EdgeInsets.all(4),
-                      child: Avatar(name: name, handle: handle, radius: 40, photoUrl: photoUrl),
-                    ),
-                    if (_subiendoFoto)
-                      const Positioned.fill(
-                        child: Padding(
-                          padding: EdgeInsets.all(4),
-                          child: CircleAvatar(
-                            backgroundColor: Colors.black45,
-                            child: CircularProgressIndicator(color: Colors.white),
-                          ),
-                        ),
-                      )
-                    else if (_isMe)
-                      const Positioned(
-                        right: 0,
-                        bottom: 0,
+                // Solo el botón de la cámara cambia la foto, no todo el círculo.
+                child: Stack(children: [
+                  Container(
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                    padding: const EdgeInsets.all(4),
+                    child: Avatar(name: name, handle: handle, radius: 40, photoUrl: photoUrl),
+                  ),
+                  if (_subiendoFoto)
+                    const Positioned.fill(
+                      child: Padding(
+                        padding: EdgeInsets.all(4),
                         child: CircleAvatar(
-                          radius: 15,
-                          backgroundColor: ZColors.morado,
-                          child: Icon(Icons.photo_camera, size: 16, color: Colors.white),
+                          backgroundColor: Colors.black45,
+                          child: CircularProgressIndicator(color: Colors.white),
                         ),
                       ),
-                  ]),
-                ),
+                    )
+                  else if (_isMe)
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Material(
+                        color: ZColors.morado,
+                        shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 2)),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _cambiarFoto(photoUrl != null),
+                          child: const Tooltip(
+                            message: 'Cambiar foto de perfil',
+                            child: SizedBox(
+                              width: 32,
+                              height: 32,
+                              child: Icon(Icons.photo_camera, size: 17, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ]),
               ),
             ]),
             Padding(

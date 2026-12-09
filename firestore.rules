@@ -106,7 +106,16 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 280
-          && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text', 'createdAt']);
+          && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text', 'createdAt',
+               'parentId', 'replyToHandle'])
+          // Respuesta a otro comentario (que puede ser a su vez una respuesta)
+          && (!('parentId' in request.resource.data)
+              || (request.resource.data.parentId is string
+                  && request.resource.data.parentId.size() > 0
+                  && request.resource.data.parentId.size() <= 40))
+          && (!('replyToHandle' in request.resource.data)
+              || (request.resource.data.replyToHandle is string
+                  && request.resource.data.replyToHandle.size() <= 30));
         // Lo borra quien lo escribió o el dueño de la publicación
         allow delete: if signedIn() && (
           resource.data.authorId == request.auth.uid

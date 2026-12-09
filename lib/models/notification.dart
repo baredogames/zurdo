@@ -12,6 +12,7 @@ class AppNotification {
     required this.createdAt,
     this.postId,
     this.text,
+    this.reply = false,
   });
 
   final String id;
@@ -23,6 +24,9 @@ class AppNotification {
   final DateTime createdAt;
   final String? postId;
   final String? text;
+
+  /// true si es una respuesta a un comentario mío.
+  final bool reply;
 
   factory AppNotification.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
@@ -36,6 +40,7 @@ class AppNotification {
       createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       postId: d['postId'] as String?,
       text: d['text'] as String?,
+      reply: d['reply'] as bool? ?? false,
     );
   }
 }
