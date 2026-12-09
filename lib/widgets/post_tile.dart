@@ -201,6 +201,8 @@ class PostTile extends StatelessWidget {
     final service = ZurdoService.instance;
     final mine = post.authorId == service.uid;
     final canPin = mine && post.official;
+    // Si el texto lleva el mismo enlace que la tarjeta, no se repite: ya se ve abajo.
+    final shownText = post.link == null ? post.text : post.text.replaceAll(post.link!, '').trim();
     return InkWell(
       onTap: openOnTap ? () => _openPost(context) : null,
       child: Container(
@@ -255,10 +257,10 @@ class PostTile extends StatelessWidget {
                   ),
                 ]),
                 const SizedBox(height: 4),
-                if (post.text.isNotEmpty)
+                if (shownText.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
-                    child: Text(post.text, style: const TextStyle(fontSize: 15, height: 1.35)),
+                    child: Text(shownText, style: const TextStyle(fontSize: 15, height: 1.35)),
                   ),
                 if (post.imageUrls.isNotEmpty)
                   Padding(
