@@ -3,6 +3,16 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
+    // Para publicar y comentar hay que tener el correo verificado, salvo:
+    //  - quien entra con Google o X (ya vienen verificados por ellos),
+    //  - quien se registró antes de exigir la verificación (fecha de corte).
+    // La misma fecha está en lib/services/zurdo_service.dart (kVerificacionDesde).
+    function verificado() {
+      return request.auth.token.email_verified == true
+        || request.auth.token.firebase.sign_in_provider != 'password'
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.createdAt
+             < timestamp.date(2026, 12, 13);
+    }
     function onlyChanged(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
@@ -83,7 +93,7 @@ service cloud.firestore {
 
     match /posts/{postId} {
       allow read: if signedIn();
-      allow create: if signedIn()
+      allow create: if signedIn() && verificado()
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 280
@@ -144,7 +154,7 @@ service cloud.firestore {
 
       match /comments/{commentId} {
         allow read: if signedIn();
-        allow create: if signedIn()
+        allow create: if signedIn() && verificado()
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
