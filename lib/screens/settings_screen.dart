@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/post_tile.dart';
-import 'login_screen.dart' show abrirWeb, kNormasUrl, kPrivacidadUrl;
+import '../widgets/acepto_normas.dart' show abrirWeb, kNormasUrl, kPrivacidadUrl;
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -15,6 +15,25 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text('Ajustes', style: zTitle(22))),
       body: ListView(children: [
+        // Cuentas antiguas con el correo sin verificar: siguen funcionando, pero se lo sugerimos.
+        if (service.suggestVerification) ...[
+          ListTile(
+            leading: const Icon(Icons.mark_email_unread_outlined, color: ZColors.morado),
+            title: const Text('Verificar mi correo'),
+            subtitle: const Text('Te enviamos un enlace. Así podrás recuperar la cuenta si olvidas la contraseña.'),
+            onTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              try {
+                await service.sendVerificationEmail();
+                messenger.showSnackBar(const SnackBar(
+                    content: Text('Correo enviado. Pulsa el enlace y vuelve a abrir Zurdo.')));
+              } on FirebaseAuthException catch (e) {
+                messenger.showSnackBar(SnackBar(content: Text('No se pudo enviar: ${e.code}')));
+              }
+            },
+          ),
+          const Divider(height: 1),
+        ],
         ListTile(
           leading: const Icon(Icons.block),
           title: const Text('Usuarios bloqueados'),
@@ -58,6 +77,7 @@ class SettingsScreen extends StatelessWidget {
 
   Future<void> _confirmDelete(BuildContext context) async {
     final pass = TextEditingController();
+    final conContrasena = ZurdoService.instance.usesPassword;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -66,11 +86,15 @@ class SettingsScreen extends StatelessWidget {
           const Text('Se borrarán tu perfil, tus publicaciones y tus seguidores. '
               'No se puede deshacer.'),
           const SizedBox(height: 16),
-          TextField(
-            controller: pass,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'Escribe tu contraseña para confirmar'),
-          ),
+          if (conContrasena)
+            TextField(
+              controller: pass,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Escribe tu contraseña para confirmar'),
+            )
+          else
+            const Text('Para confirmar, te pediremos que vuelvas a entrar con tu cuenta.',
+                style: TextStyle(color: ZColors.gris)),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
@@ -91,7 +115,7 @@ class SettingsScreen extends StatelessWidget {
       builder: (_) => const Center(child: CircularProgressIndicator()),
     );
     try {
-      await ZurdoService.instance.deleteAccount(pass.text);
+      await ZurdoService.instance.deleteAccount(password: pass.text);
       navigator.popUntil((r) => r.isFirst);
     } on FirebaseAuthException catch (e) {
       navigator.pop();

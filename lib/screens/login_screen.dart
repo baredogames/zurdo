@@ -1,10 +1,10 @@
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../services/zurdo_service.dart';
 import '../theme.dart';
+import '../widgets/acepto_normas.dart';
 import '../widgets/zurdo_logo.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -14,17 +14,8 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-// Cambia estas direcciones si publicas los textos en otra ruta.
-const kNormasUrl = 'https://baredogames.com/zurdo/normas';
-const kPrivacidadUrl = 'https://baredogames.com/zurdo/privacidad';
-
-Future<void> abrirWeb(String url) =>
-    launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-
 class _LoginScreenState extends State<LoginScreen> {
   bool _acepta = false;
-  late final _tapNormas = TapGestureRecognizer()..onTap = () => abrirWeb(kNormasUrl);
-  late final _tapPrivacidad = TapGestureRecognizer()..onTap = () => abrirWeb(kPrivacidadUrl);
   final _email = TextEditingController();
   final _pass = TextEditingController();
   final _name = TextEditingController();
@@ -38,8 +29,6 @@ class _LoginScreenState extends State<LoginScreen> {
     for (final c in [_email, _pass, _name, _handle]) {
       c.dispose();
     }
-    _tapNormas.dispose();
-    _tapPrivacidad.dispose();
     super.dispose();
   }
 
@@ -50,8 +39,68 @@ class _LoginScreenState extends State<LoginScreen> {
         'invalid-credential' || 'wrong-password' || 'user-not-found' =>
           'Correo o contraseña incorrectos',
         'too-many-requests' => 'Demasiados intentos. Prueba más tarde',
+        'user-disabled' => 'Esta cuenta está desactivada',
+        'account-exists-with-different-credential' =>
+          'Ya tienes una cuenta con ese correo. Entra como lo hiciste la primera vez '
+              '(con correo y contraseña o con Google)',
+        'operation-not-allowed' => 'Esta forma de entrar todavía no está activada',
+        'network-request-failed' => 'Sin conexión. Revisa internet y vuelve a probar',
         _ => 'Error: $code',
       };
+
+  bool _cancelado(String code) =>
+      code == 'popup-closed-by-user' ||
+      code == 'cancelled-popup-request' ||
+      code == 'web-context-canceled' ||
+      code == 'canceled';
+
+  /// Entrar con Google o X. Si es la primera vez, luego se pide nombre y @usuario.
+  Future<void> _conProveedor(Future<void> Function() entrar) async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      await entrar();
+    } on FirebaseAuthException catch (e) {
+      if (!_cancelado(e.code)) _error = _mensaje(e.code);
+    } on GoogleSignInException catch (e) {
+      if (e.code != GoogleSignInExceptionCode.canceled) {
+        _error = 'No se pudo entrar con Google (${e.code.name})';
+      }
+    } catch (e) {
+      _error = e.toString();
+    }
+    if (mounted) setState(() => _cargando = false);
+  }
+
+  Future<void> _olvideContrasena() async {
+    final email = TextEditingController(text: _email.text);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Recuperar contraseña'),
+        content: TextField(
+          controller: email,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(labelText: 'Correo electrónico'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enviar')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ZurdoService.instance.sendPasswordReset(email.text);
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Si hay una cuenta con ese correo, te llegará un enlace para cambiar la contraseña.')));
+    } on FirebaseAuthException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(_mensaje(e.code))));
+    }
+  }
 
   Future<void> _enviar() async {
     setState(() {
@@ -119,41 +168,16 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 if (_registro) ...[
                   const SizedBox(height: 8),
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Checkbox(
-                      value: _acepta,
-                      activeColor: ZColors.morado,
-                      onChanged: (v) => setState(() => _acepta = v ?? false),
+                  AceptoNormas(value: _acepta, onChanged: (v) => setState(() => _acepta = v)),
+                ] else
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _cargando ? null : _olvideContrasena,
+                      child: const Text('¿Has olvidado la contraseña?',
+                          style: TextStyle(color: ZColors.gris)),
                     ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Text.rich(
-                          TextSpan(
-                            style: const TextStyle(fontSize: 14, height: 1.4, color: ZColors.tinta),
-                            children: [
-                              const TextSpan(text: 'Tengo 14 años o más y acepto las '),
-                              TextSpan(
-                                text: 'normas de uso',
-                                style: const TextStyle(
-                                    color: ZColors.morado, decoration: TextDecoration.underline),
-                                recognizer: _tapNormas,
-                              ),
-                              const TextSpan(text: ' y la '),
-                              TextSpan(
-                                text: 'política de privacidad',
-                                style: const TextStyle(
-                                    color: ZColors.morado, decoration: TextDecoration.underline),
-                                recognizer: _tapPrivacidad,
-                              ),
-                              const TextSpan(text: '.'),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ]),
-                ],
+                  ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
                   Text(_error!, style: const TextStyle(color: ZColors.rojo)),
@@ -175,10 +199,68 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: Text(_registro ? 'Ya tengo cuenta' : 'Crear una cuenta nueva',
                       style: const TextStyle(color: ZColors.morado)),
                 ),
+                const SizedBox(height: 16),
+                const Row(children: [
+                  Expanded(child: Divider()),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: Text('o', style: TextStyle(color: ZColors.gris)),
+                  ),
+                  Expanded(child: Divider()),
+                ]),
+                const SizedBox(height: 16),
+                _BotonProveedor(
+                  letra: 'G',
+                  texto: 'Continuar con Google',
+                  onPressed: _cargando
+                      ? null
+                      : () => _conProveedor(ZurdoService.instance.signInWithGoogle),
+                ),
+                const SizedBox(height: 12),
+                _BotonProveedor(
+                  letra: '𝕏',
+                  texto: 'Continuar con X',
+                  onPressed:
+                      _cargando ? null : () => _conProveedor(ZurdoService.instance.signInWithX),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Si entras con Google o X por primera vez, después eliges tu nombre y tu @usuario.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: ZColors.gris),
+                ),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _BotonProveedor extends StatelessWidget {
+  const _BotonProveedor({required this.letra, required this.texto, required this.onPressed});
+
+  final String letra;
+  final String texto;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          foregroundColor: ZColors.tinta,
+          side: const BorderSide(color: ZColors.linea, width: 1.5),
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text(letra, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(width: 12),
+          Text(texto, style: const TextStyle(fontSize: 15)),
+        ]),
       ),
     );
   }
