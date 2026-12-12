@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/comment.dart';
@@ -36,43 +37,171 @@ class ZurdoService {
 
   // ---------- Cuenta ----------
 
+  /// Registro con correo y contraseña. Crea el perfil y manda el correo de verificación.
   Future<void> signUp({
     required String email,
     required String password,
     required String name,
     required String handle,
   }) async {
-    final h = handle.toLowerCase().replaceAll('@', '').trim();
+    _validarPerfil(name, handle);
+    registering.value = true;
+    try {
+      final cred =
+          await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
+      try {
+        await createProfile(name: name, handle: handle);
+      } catch (_) {
+        // Si el usuario ya existía, deshacemos la cuenta recién creada.
+        await cred.user!.delete();
+        rethrow;
+      }
+      try {
+        await sendVerificationEmail();
+      } catch (_) {
+        // Se puede reenviar desde la pantalla de verificación.
+      }
+    } finally {
+      registering.value = false;
+    }
+  }
+
+  /// true mientras se está creando una cuenta con correo.
+  final registering = ValueNotifier<bool>(false);
+
+  Future<void> signIn(String email, String password) =>
+      _auth.signInWithEmailAndPassword(email: email.trim(), password: password);
+
+  Future<void> signOut() async {
+    if (!kIsWeb && _usa('google.com')) {
+      try {
+        await _googleListo();
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+    }
+    await _auth.signOut();
+  }
+
+  // ---------- Entrar con Google o X ----------
+
+  Future<void>? _googleInit;
+  Future<void> _googleListo() => _googleInit ??= GoogleSignIn.instance.initialize();
+
+  /// Pide a Google la credencial (en Android abre el selector de cuentas).
+  Future<AuthCredential> _credencialGoogle() async {
+    await _googleListo();
+    final cuenta = await GoogleSignIn.instance.authenticate();
+    final idToken = cuenta.authentication.idToken;
+    if (idToken == null) throw ZurdoException('Google no devolvió la credencial');
+    return GoogleAuthProvider.credential(idToken: idToken);
+  }
+
+  Future<void> signInWithGoogle() async {
+    if (kIsWeb) {
+      await _auth.signInWithPopup(GoogleAuthProvider());
+    } else {
+      await _auth.signInWithCredential(await _credencialGoogle());
+    }
+  }
+
+  Future<void> signInWithX() async {
+    final x = TwitterAuthProvider();
+    if (kIsWeb) {
+      await _auth.signInWithPopup(x);
+    } else {
+      await _auth.signInWithProvider(x);
+    }
+  }
+
+  bool _usa(String providerId) =>
+      _auth.currentUser?.providerData.any((p) => p.providerId == providerId) ?? false;
+
+  /// true si la cuenta tiene contraseña (y por tanto se confirma con ella).
+  bool get usesPassword => _usa('password');
+
+  // ---------- Verificación del correo ----------
+
+  /// Desde esta fecha se exige verificar el correo. Las cuentas anteriores siguen
+  /// funcionando igual (solo ven un aviso). Debe coincidir con firestore.rules.
+  static final kVerificacionDesde = DateTime.utc(2026, 12, 13);
+
+  /// La cuenta tiene que verificar el correo antes de entrar.
+  bool needsVerification(User user) {
+    if (user.emailVerified) return false;
+    final conContrasena = user.providerData.any((p) => p.providerId == 'password');
+    if (!conContrasena) return false; // Google y X ya vienen verificados
+    final creada = user.metadata.creationTime;
+    return creada == null || !creada.isBefore(kVerificacionDesde);
+  }
+
+  /// Cuenta antigua con el correo sin verificar: puede entrar, pero le sugerimos verificarlo.
+  bool get suggestVerification {
+    final u = _auth.currentUser;
+    return u != null && usesPassword && !u.emailVerified;
+  }
+
+  Future<void> sendVerificationEmail() async {
+    await _auth.setLanguageCode('es');
+    await _auth.currentUser!.sendEmailVerification();
+  }
+
+  /// Vuelve a preguntar a Firebase si ya se pulsó el enlace del correo.
+  Future<bool> checkVerified() async {
+    final u = _auth.currentUser;
+    if (u == null) return false;
+    await u.reload();
+    final nuevo = _auth.currentUser!;
+    // Token nuevo para que las reglas de Firestore vean email_verified = true.
+    if (nuevo.emailVerified) await nuevo.getIdToken(true);
+    return nuevo.emailVerified;
+  }
+
+  Future<void> sendPasswordReset(String email) async {
+    await _auth.setLanguageCode('es');
+    await _auth.sendPasswordResetEmail(email: email.trim());
+  }
+
+  // ---------- Perfil ----------
+
+  /// Perfil del usuario actual (null mientras no lo haya creado).
+  Stream<DocumentSnapshot<Map<String, dynamic>>> myProfileDoc(String userId) =>
+      _users.doc(userId).snapshots(includeMetadataChanges: true);
+
+  void _validarPerfil(String name, String handle) {
+    final h = normalizeHandle(handle);
     if (name.trim().isEmpty) throw ZurdoException('Escribe tu nombre');
     if (!RegExp(r'^[a-z0-9_]{3,15}$').hasMatch(h)) {
       throw ZurdoException('El usuario debe tener de 3 a 15 letras, números o _');
     }
-    final cred = await _auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
-    final newUid = cred.user!.uid;
-    try {
-      await _db.runTransaction((tx) async {
-        final handleRef = _db.collection('handles').doc(h);
-        if ((await tx.get(handleRef)).exists) {
-          throw ZurdoException('El usuario @$h ya existe');
-        }
-        tx.set(handleRef, {'uid': newUid});
-        tx.set(_users.doc(newUid), {
-          'name': name.trim(),
-          'handle': h,
-          'bio': '',
-          'followers': 0,
-          'following': 0,
-          'createdAt': FieldValue.serverTimestamp(),
-          // Constancia de que aceptó normas, privacidad y edad mínima al registrarse.
-          'termsAcceptedAt': FieldValue.serverTimestamp(),
-          'termsVersion': '2026-12',
-        });
+  }
+
+  static String normalizeHandle(String handle) =>
+      handle.toLowerCase().replaceAll('@', '').trim();
+
+  /// Crea el perfil (nombre y @usuario) del usuario que acaba de entrar.
+  /// Sirve para el registro con correo y para quien entra por primera vez con Google o X.
+  Future<void> createProfile({required String name, required String handle}) async {
+    _validarPerfil(name, handle);
+    final h = normalizeHandle(handle);
+    final newUid = uid;
+    await _db.runTransaction((tx) async {
+      final handleRef = _db.collection('handles').doc(h);
+      if ((await tx.get(handleRef)).exists) {
+        throw ZurdoException('El usuario @$h ya existe');
+      }
+      tx.set(handleRef, {'uid': newUid});
+      tx.set(_users.doc(newUid), {
+        'name': name.trim(),
+        'handle': h,
+        'bio': '',
+        'followers': 0,
+        'following': 0,
+        'createdAt': FieldValue.serverTimestamp(),
+        // Constancia de que aceptó normas, privacidad y edad mínima al registrarse.
+        'termsAcceptedAt': FieldValue.serverTimestamp(),
+        'termsVersion': '2026-12',
       });
-    } catch (_) {
-      // Si el usuario ya existía, deshacemos la cuenta recién creada.
-      await cred.user!.delete();
-      rethrow;
-    }
+    });
     // Todos empiezan siguiendo a las cuentas oficiales, así nadie ve el inicio vacío.
     try {
       for (final id in await _loadOfficialIds()) {
@@ -83,10 +212,17 @@ class ZurdoService {
     }
   }
 
-  Future<void> signIn(String email, String password) =>
-      _auth.signInWithEmailAndPassword(email: email.trim(), password: password);
-
-  Future<void> signOut() => _auth.signOut();
+  /// Cuenta de Google o X que entró pero no terminó de crear el perfil: se borra
+  /// para no dejar cuentas vacías en Firebase.
+  Future<void> cancelIncompleteSignUp() async {
+    final u = _auth.currentUser;
+    if (u == null) return;
+    try {
+      await u.delete();
+    } catch (_) {
+      await signOut();
+    }
+  }
 
   // ---------- Sesión: lista de bloqueados siempre a mano ----------
 
@@ -138,10 +274,11 @@ class ZurdoService {
   // ---------- Eliminar cuenta ----------
 
   /// Borra publicaciones, relaciones, perfil y la cuenta de Firebase Auth.
-  Future<void> deleteAccount(String password) async {
+  /// [password] solo hace falta si la cuenta tiene contraseña; si entró con
+  /// Google o X se le vuelve a pedir que entre con ellos.
+  Future<void> deleteAccount({String? password}) async {
     final user = _auth.currentUser!;
-    await user.reauthenticateWithCredential(
-        EmailAuthProvider.credential(email: user.email!, password: password));
+    await _reautenticar(user, password);
     final myId = user.uid;
     final myRef = _users.doc(myId);
     final me = (await myRef.get()).data();
@@ -198,6 +335,25 @@ class ZurdoService {
     await myRef.delete();
     endSession();
     await user.delete();
+  }
+
+  Future<void> _reautenticar(User user, String? password) async {
+    if (usesPassword) {
+      await user.reauthenticateWithCredential(
+          EmailAuthProvider.credential(email: user.email!, password: password ?? ''));
+    } else if (_usa('google.com')) {
+      if (kIsWeb) {
+        await user.reauthenticateWithPopup(GoogleAuthProvider());
+      } else {
+        await user.reauthenticateWithCredential(await _credencialGoogle());
+      }
+    } else if (_usa('twitter.com')) {
+      if (kIsWeb) {
+        await user.reauthenticateWithPopup(TwitterAuthProvider());
+      } else {
+        await user.reauthenticateWithProvider(TwitterAuthProvider());
+      }
+    }
   }
 
   /// Borra una carpeta de Storage con todo lo que contenga.

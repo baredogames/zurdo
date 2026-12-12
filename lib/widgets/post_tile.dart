@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/comment.dart';
 import '../models/post.dart';
-import '../screens/login_screen.dart' show abrirWeb;
+import 'acepto_normas.dart' show abrirWeb;
 import '../screens/post_screen.dart';
 import '../screens/profile_screen.dart';
 import '../services/zurdo_service.dart';
