@@ -8,7 +8,7 @@ Falta activarlo en las consolas. Hazlo con la cuenta baredogames@baredogames.com
 - Firebase → Authentication → **Plantillas** → idioma **Español**.
 - En «Verificación de correo» y «Restablecer contraseña», pon como remitente **Zurdo**.
 - Quien se registra desde ahora no entra hasta pulsar el enlace del correo.
-- **Las cuentas creadas antes del 13‑12‑2026 siguen entrando como siempre.**
+- **Las cuentas creadas antes del 12‑12‑2026 a las 16:00 siguen entrando como siempre.**
   En Ajustes les sale «Verificar mi correo» por si quieren hacerlo.
   La fecha está en `lib/services/zurdo_service.dart` (`kVerificacionDesde`) y en
   `firestore.rules` (`verificado()`). Si publicas otro día, cambia las dos.

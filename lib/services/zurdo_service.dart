@@ -123,7 +123,7 @@ class ZurdoService {
 
   /// Desde esta fecha se exige verificar el correo. Las cuentas anteriores siguen
   /// funcionando igual (solo ven un aviso). Debe coincidir con firestore.rules.
-  static final kVerificacionDesde = DateTime.utc(2026, 12, 13);
+  static final kVerificacionDesde = DateTime.utc(2026, 12, 12, 15); // 16:00 en Madrid
 
   /// La cuenta tiene que verificar el correo antes de entrar.
   bool needsVerification(User user) {

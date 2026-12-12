@@ -11,7 +11,7 @@ service cloud.firestore {
       return request.auth.token.email_verified == true
         || request.auth.token.firebase.sign_in_provider != 'password'
         || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.createdAt
-             < timestamp.date(2026, 12, 13);
+             < timestamp.date(2026, 12, 12) + duration.value(15, "h");
     }
     function onlyChanged(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
