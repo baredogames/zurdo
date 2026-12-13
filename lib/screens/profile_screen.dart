@@ -5,6 +5,7 @@ import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/zurdo_logo.dart';
+import 'chat_screen.dart';
 import 'settings_screen.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -27,6 +28,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final _user = _service.user(widget.userId);
   late final _posts = _service.userPosts(widget.userId);
   late final _following = _service.isFollowing(widget.userId);
+  late final _mutual = _service.isMutual(widget.userId);
 
   bool get _isMe => widget.userId == _service.uid;
   bool _subiendoFoto = false;
@@ -224,7 +226,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 top: 148,
                 child: _isMe
                     ? OutlinedButton(onPressed: () => _editar(u), child: const Text('Editar perfil'))
-                    : StreamBuilder<bool>(
+                    : Row(mainAxisSize: MainAxisSize.min, children: [
+                      // Mensaje privado: solo si os seguís los dos y no está bloqueado.
+                      ValueListenableBuilder<Set<String>>(
+                        valueListenable: _service.blocked,
+                        builder: (context, blocked, _) => StreamBuilder<bool>(
+                          stream: _mutual,
+                          builder: (context, s) => (s.data ?? false) && !blocked.contains(widget.userId)
+                              ? Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: IconButton.outlined(
+                                    // 40 px como el botón Seguir, para no salirse de la cabecera.
+                                    style: IconButton.styleFrom(
+                                      fixedSize: const Size(40, 40),
+                                      minimumSize: const Size(40, 40),
+                                      padding: EdgeInsets.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    iconSize: 20,
+                                    tooltip: 'Enviar mensaje',
+                                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                                        builder: (_) => ChatScreen(otherId: widget.userId))),
+                                    icon: const Icon(Icons.mail_outline),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
+                      StreamBuilder<bool>(
                         stream: _following,
                         builder: (context, s) {
                           final following = s.data ?? false;
@@ -238,6 +267,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   child: const Text('Seguir'));
                         },
                       ),
+                    ]),
               ),
             ]),
             ),

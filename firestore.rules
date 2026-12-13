@@ -194,6 +194,69 @@ service cloud.firestore {
       allow read: if signedIn();
     }
 
+    // Mensajes privados: solo entre dos personas que se siguen mutuamente y no se
+    // han bloqueado. El id de la conversación son los dos uids ordenados con «_».
+    function mutuos(a, b) {
+      return exists(/databases/$(database)/documents/users/$(a)/following/$(b))
+        && exists(/databases/$(database)/documents/users/$(b)/following/$(a))
+        && !exists(/databases/$(database)/documents/users/$(a)/blocked/$(b))
+        && !exists(/databases/$(database)/documents/users/$(b)/blocked/$(a));
+    }
+
+    match /chats/{chatId} {
+      function partes() { return chatId.split('_'); }
+      function miembro() { return signedIn() && request.auth.uid in partes(); }
+      function otro() {
+        return partes()[0] == request.auth.uid ? partes()[1] : partes()[0];
+      }
+      // Solo cambio mi propia hora de lectura
+      function soloMiLectura() {
+        return request.resource.data.readAt.diff(resource.data.get('readAt', {}))
+          .affectedKeys().hasOnly([request.auth.uid]);
+      }
+
+      allow get: if miembro();
+      allow list: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if miembro() && verificado()
+        && partes().size() == 2
+        && partes()[0] < partes()[1]
+        && request.resource.data.keys().hasOnly(['members', 'lastText', 'lastFrom', 'lastAt', 'readAt'])
+        && request.resource.data.members == partes()
+        && request.resource.data.lastFrom == request.auth.uid
+        && request.resource.data.lastText is string
+        && request.resource.data.lastText.size() <= 200
+        && request.resource.data.readAt is map
+        && request.resource.data.readAt.keys().hasOnly([request.auth.uid])
+        && mutuos(request.auth.uid, otro());
+      allow update: if miembro() && (
+        // Nuevo mensaje: actualiza el resumen
+        (onlyChanged(['lastText', 'lastFrom', 'lastAt', 'readAt'])
+          && verificado()
+          && request.resource.data.lastFrom == request.auth.uid
+          && request.resource.data.lastText is string
+          && request.resource.data.lastText.size() <= 200
+          && soloMiLectura()
+          && mutuos(request.auth.uid, otro()))
+        // Marcar como leída
+        || (onlyChanged(['readAt']) && soloMiLectura())
+      );
+      // Al borrar la cuenta se borra la conversación
+      allow delete: if miembro();
+
+      match /messages/{messageId} {
+        allow read: if miembro();
+        allow create: if miembro() && verificado()
+          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt'])
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1000
+          && request.resource.data.createdAt == request.time
+          && mutuos(request.auth.uid, otro());
+        allow delete: if miembro() && resource.data.from == request.auth.uid;
+      }
+    }
+
     // Las denuncias solo se crean desde la app; se revisan en la consola de Firebase.
     match /reports/{reportId} {
       allow create: if signedIn() && request.resource.data.reporterId == request.auth.uid;
