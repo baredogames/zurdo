@@ -2,7 +2,7 @@
 
 > La red social libre que construimos entre todos. Publica mensajes cortos, sigue a otras personas, responde y comenta.
 
-**Zurdo es software libre (GPL-3.0) y no es solo una app: es nuestra red.** Cada persona que la prueba, propone una idea o mejora una línea de código la está construyendo. ¡Únete a la red de zurdos y zurdas!
+**Zurdo es software libre (AGPL-3.0) y no es solo una app: es nuestra red.** Cada persona que la prueba, propone una idea o mejora una línea de código la está construyendo. ¡Únete a la red de zurdos y zurdas!
 
 Desarrollada por **baredogames** · Vigo (Galicia) · [baredogames.com](https://www.baredogames.com)
 
@@ -86,8 +86,12 @@ Normas de uso, política de privacidad y eliminación de cuenta: [baredogames.co
 
 Copyright © 2026 Enrique Miguélez Fernández (baredogames)
 
-Este programa es software libre: puedes redistribuirlo y/o modificarlo bajo los términos de la **Licencia Pública General GNU versión 3** (GPL-3.0) publicada por la Free Software Foundation, o (a tu elección) cualquier versión posterior. Se distribuye **sin ninguna garantía**. Consulta el archivo [`LICENSE`](LICENSE).
+Este programa es software libre: puedes redistribuirlo y/o modificarlo bajo los términos de la **Licencia Pública General Affero de GNU versión 3** (AGPL-3.0) publicada por la Free Software Foundation, o (a tu elección) cualquier versión posterior. Se distribuye **sin ninguna garantía**. Consulta el archivo [`LICENSE`](LICENSE).
 
-**Excepción adicional (sección 7 de la GPL-3.0):** se autoriza combinar este programa con las bibliotecas de Google Play Services y Firebase, y distribuir el resultado, aunque dichas bibliotecas no sean libres. Ver [`EXCEPCION-GPL.md`](EXCEPCION-GPL.md).
+La AGPL añade una condición a la GPL: si ofreces una versión modificada de Zurdo a otras personas a través de internet (por ejemplo, como red social o web), tienes que ofrecerles también su código fuente.
+
+Las versiones hasta la 1.2.0 se publicaron bajo GPL-3.0; a partir de esta versión, el proyecto se publica bajo AGPL-3.0.
+
+**Excepción adicional (sección 7 de la AGPL-3.0):** se autoriza combinar este programa con las bibliotecas de Google Play Services y Firebase, y distribuir el resultado, aunque dichas bibliotecas no sean libres. Ver [`EXCEPCION-AGPL.md`](EXCEPCION-AGPL.md).
 
 El **nombre "Zurdo", el logo y los iconos** son marca de baredogames y no se incluyen en la licencia: si publicas una versión modificada, usa otro nombre e icono.

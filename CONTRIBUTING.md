@@ -33,16 +33,16 @@
 - ✅ Respeta el estilo del código existente.
 - ✅ Sé amable: aquí venimos a aprender y a hacer algo útil.
 
-## Licencia de tu aportación (GPL-3.0)
+## Licencia de tu aportación (AGPL-3.0)
 
-Este proyecto es software libre bajo **GPL-3.0-or-later** con el permiso adicional de [EXCEPCION-GPL.md](EXCEPCION-GPL.md). Al enviar un Pull Request:
+Este proyecto es software libre bajo **AGPL-3.0-or-later** con el permiso adicional de [EXCEPCION-AGPL.md](EXCEPCION-AGPL.md). Al enviar un Pull Request:
 
 - Aceptas que tu código se publique bajo esa misma licencia y con ese permiso adicional.
-- Aceptas que se incluya en la versión que baredogames publica en Google Play.
+- Aceptas que se incluya en la versión que baredogames publica en Google Play y en la web.
+- Autorizas a baredogames (Enrique Miguélez Fernández) a publicar tu aportación también bajo otras licencias, incluidas licencias no libres, para poder financiar el proyecto. Tu aportación seguirá estando disponible bajo AGPL-3.0.
 - Confirmas que el código es tuyo o que tienes derecho a aportarlo (no copies código con licencias incompatibles).
-- Mantén la cabecera de licencia en los archivos nuevos (ver cualquier archivo de `lib/`).
 
-Si publicas tu propia versión modificada, la GPL te obliga a compartir su código fuente y a mantener esta licencia. El nombre y el logo son de baredogames: usa otros.
+Si publicas tu propia versión modificada, o la ofreces a otras personas a través de internet, la AGPL te obliga a compartir su código fuente y a mantener esta licencia. El nombre y el logo son de baredogames: usa otros.
 
 ## Contacto
 
