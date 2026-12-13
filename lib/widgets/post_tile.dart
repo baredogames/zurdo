@@ -332,11 +332,9 @@ class PostTile extends StatelessWidget {
                       } else if (v == 'guardar') {
                         await guardarFotos(context, post.imageUrls, post: post);
                       } else if (v == 'copiar') {
+                        final m = ScaffoldMessenger.maybeOf(context);
                         await Clipboard.setData(ClipboardData(text: textoParaCompartir(post)));
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(const SnackBar(content: Text('Texto copiado')));
-                        }
+                        m?.showSnackBar(const SnackBar(content: Text('Texto copiado')));
                       } else if (v == 'denunciar') {
                         await _report(context);
                       } else if (v == 'bloquear' && context.mounted) {

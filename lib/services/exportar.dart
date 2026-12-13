@@ -43,25 +43,28 @@ Future<_Foto> _descargar(String url, String base) async {
 String _base(Post post, int i) =>
     'zurdo_${post.authorHandle}_${post.createdAt.millisecondsSinceEpoch}_${i + 1}';
 
-void _aviso(BuildContext context, String texto) {
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
+/// Se toma el ScaffoldMessenger al principio, antes de cualquier espera: usar el context del botón
+/// después de un await puede registrar dependencias en elementos ya retirados del árbol.
+void _aviso(ScaffoldMessengerState? m, String texto) {
+  if (m == null || !m.mounted) return;
+  m
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(texto)));
 }
 
 /// Guarda en el móvil (galería, álbum «Zurdo») o descarga en el navegador las fotos indicadas.
 Future<void> guardarFotos(BuildContext context, List<String> urls, {required Post post, int? solo}) async {
+  final m = ScaffoldMessenger.maybeOf(context);
   final indices = solo == null ? [for (var i = 0; i < urls.length; i++) i] : [solo];
-  _aviso(context, indices.length == 1 ? 'Guardando foto…' : 'Guardando ${indices.length} fotos…');
+  _aviso(m, indices.length == 1 ? 'Guardando foto…' : 'Guardando ${indices.length} fotos…');
   try {
     for (final i in indices) {
       final f = await _descargar(urls[i], _base(post, i));
       await plataforma.guardarImagen(f.bytes, f.nombre, f.mime);
     }
-    _aviso(context, indices.length == 1 ? 'Foto guardada' : 'Fotos guardadas');
+    _aviso(m, indices.length == 1 ? 'Foto guardada' : 'Fotos guardadas');
   } catch (e) {
-    _aviso(context, 'No se pudo guardar: $e');
+    _aviso(m, 'No se pudo guardar: $e');
   }
 }
 
@@ -80,6 +83,7 @@ String textoParaCompartir(Post post) {
 
 /// Abre el menú de compartir del sistema (WhatsApp, Telegram, X…) con el texto y las fotos.
 Future<void> compartirFuera(BuildContext context, {required Post post, int? soloFoto}) async {
+  final m = ScaffoldMessenger.maybeOf(context);
   final box = context.findRenderObject() as RenderBox?;
   final origen = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
   final texto = textoParaCompartir(post);
@@ -89,12 +93,12 @@ Future<void> compartirFuera(BuildContext context, {required Post post, int? solo
   final indices = soloFoto == null ? [for (var i = 0; i < urls.length; i++) i] : [soloFoto];
   try {
     final archivos = <XFile>[];
-    if (indices.isNotEmpty) _aviso(context, 'Preparando…');
+    if (indices.isNotEmpty) _aviso(m, 'Preparando…');
     for (final i in indices) {
       final f = await _descargar(urls[i], _base(post, i));
       archivos.add(XFile.fromData(f.bytes, mimeType: f.mime, name: f.nombre));
     }
-    if (context.mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    if (m != null && m.mounted) m.hideCurrentSnackBar();
     await SharePlus.instance.share(ShareParams(
       text: texto,
       files: archivos.isEmpty ? null : archivos,
@@ -103,6 +107,6 @@ Future<void> compartirFuera(BuildContext context, {required Post post, int? solo
   } catch (_) {
     // Navegadores sin «compartir» (p. ej. Chrome de escritorio): se copia el texto.
     await Clipboard.setData(ClipboardData(text: texto));
-    _aviso(context, 'Texto copiado. Pégalo donde quieras compartirlo');
+    _aviso(m, 'Texto copiado. Pégalo donde quieras compartirlo');
   }
 }
