@@ -91,19 +91,30 @@ Future<void> compartirFuera(BuildContext context, {required Post post, int? solo
       ? post.imageUrls
       : [if (post.quote?.imageUrl != null) post.quote!.imageUrl!];
   final indices = soloFoto == null ? [for (var i = 0; i < urls.length; i++) i] : [soloFoto];
+  final archivos = <XFile>[];
+  if (indices.isNotEmpty) _aviso(m, 'Preparando…');
   try {
-    final archivos = <XFile>[];
-    if (indices.isNotEmpty) _aviso(m, 'Preparando…');
     for (final i in indices) {
       final f = await _descargar(urls[i], _base(post, i));
       archivos.add(XFile.fromData(f.bytes, mimeType: f.mime, name: f.nombre));
     }
-    if (m != null && m.mounted) m.hideCurrentSnackBar();
-    await SharePlus.instance.share(ShareParams(
-      text: texto,
-      files: archivos.isEmpty ? null : archivos,
-      sharePositionOrigin: origen,
-    ));
+  } catch (_) {
+    // Si las fotos no se pueden descargar (p. ej. falta CORS en la web), se comparte solo el texto.
+    archivos.clear();
+  }
+  if (m != null && m.mounted) m.hideCurrentSnackBar();
+  try {
+    try {
+      await SharePlus.instance.share(ShareParams(
+        text: texto,
+        files: archivos.isEmpty ? null : archivos,
+        sharePositionOrigin: origen,
+      ));
+    } catch (_) {
+      if (archivos.isEmpty) rethrow;
+      // Algunos navegadores no comparten archivos: se intenta solo con el texto.
+      await SharePlus.instance.share(ShareParams(text: texto, sharePositionOrigin: origen));
+    }
   } catch (_) {
     // Navegadores sin «compartir» (p. ej. Chrome de escritorio): se copia el texto.
     await Clipboard.setData(ClipboardData(text: texto));
