@@ -1,0 +1,108 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:share_plus/share_plus.dart';
+
+import '../models/post.dart';
+import 'guardar_imagen_io.dart' if (dart.library.js_interop) 'guardar_imagen_web.dart' as plataforma;
+
+/// Dirección pública de Zurdo que se añade al compartir fuera.
+const zurdoWeb = 'https://zurdo-baredogames.web.app';
+
+/// Una foto descargada, con su tipo y un nombre de archivo.
+class _Foto {
+  _Foto(this.bytes, this.mime, this.nombre);
+  final Uint8List bytes;
+  final String mime;
+  final String nombre;
+}
+
+String _mimeDe(Uint8List b) {
+  if (b.length > 3 && b[0] == 0x89 && b[1] == 0x50) return 'image/png';
+  if (b.length > 3 && b[0] == 0x47 && b[1] == 0x49) return 'image/gif';
+  if (b.length > 11 && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50) return 'image/webp';
+  return 'image/jpeg';
+}
+
+String _ext(String mime) => switch (mime) {
+      'image/png' => 'png',
+      'image/gif' => 'gif',
+      'image/webp' => 'webp',
+      _ => 'jpg',
+    };
+
+Future<_Foto> _descargar(String url, String base) async {
+  final r = await http.get(Uri.parse(url));
+  if (r.statusCode != 200) throw 'No se pudo descargar la imagen (${r.statusCode})';
+  final mime = _mimeDe(r.bodyBytes);
+  return _Foto(r.bodyBytes, mime, '$base.${_ext(mime)}');
+}
+
+String _base(Post post, int i) =>
+    'zurdo_${post.authorHandle}_${post.createdAt.millisecondsSinceEpoch}_${i + 1}';
+
+void _aviso(BuildContext context, String texto) {
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(texto)));
+}
+
+/// Guarda en el móvil (galería, álbum «Zurdo») o descarga en el navegador las fotos indicadas.
+Future<void> guardarFotos(BuildContext context, List<String> urls, {required Post post, int? solo}) async {
+  final indices = solo == null ? [for (var i = 0; i < urls.length; i++) i] : [solo];
+  _aviso(context, indices.length == 1 ? 'Guardando foto…' : 'Guardando ${indices.length} fotos…');
+  try {
+    for (final i in indices) {
+      final f = await _descargar(urls[i], _base(post, i));
+      await plataforma.guardarImagen(f.bytes, f.nombre, f.mime);
+    }
+    _aviso(context, indices.length == 1 ? 'Foto guardada' : 'Fotos guardadas');
+  } catch (e) {
+    _aviso(context, 'No se pudo guardar: $e');
+  }
+}
+
+/// Texto que acompaña a la publicación al compartirla en otras redes.
+String textoParaCompartir(Post post) {
+  final original = post.isPlainRepost ? post.quote! : null;
+  final quien = original?.authorHandle ?? post.authorHandle;
+  final texto = original?.text ?? post.text;
+  final partes = <String>[
+    if (texto.isNotEmpty) texto,
+    if (post.link != null && !texto.contains(post.link!)) post.link!,
+    '— @$quien en Zurdo · $zurdoWeb',
+  ];
+  return partes.join('\n\n');
+}
+
+/// Abre el menú de compartir del sistema (WhatsApp, Telegram, X…) con el texto y las fotos.
+Future<void> compartirFuera(BuildContext context, {required Post post, int? soloFoto}) async {
+  final box = context.findRenderObject() as RenderBox?;
+  final origen = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+  final texto = textoParaCompartir(post);
+  final urls = post.imageUrls.isNotEmpty
+      ? post.imageUrls
+      : [if (post.quote?.imageUrl != null) post.quote!.imageUrl!];
+  final indices = soloFoto == null ? [for (var i = 0; i < urls.length; i++) i] : [soloFoto];
+  try {
+    final archivos = <XFile>[];
+    if (indices.isNotEmpty) _aviso(context, 'Preparando…');
+    for (final i in indices) {
+      final f = await _descargar(urls[i], _base(post, i));
+      archivos.add(XFile.fromData(f.bytes, mimeType: f.mime, name: f.nombre));
+    }
+    if (context.mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    await SharePlus.instance.share(ShareParams(
+      text: texto,
+      files: archivos.isEmpty ? null : archivos,
+      sharePositionOrigin: origen,
+    ));
+  } catch (_) {
+    // Navegadores sin «compartir» (p. ej. Chrome de escritorio): se copia el texto.
+    await Clipboard.setData(ClipboardData(text: texto));
+    _aviso(context, 'Texto copiado. Pégalo donde quieras compartirlo');
+  }
+}

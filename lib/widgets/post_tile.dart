@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/comment.dart';
 import '../models/post.dart';
 import 'acepto_normas.dart' show abrirWeb;
 import '../screens/post_screen.dart';
 import '../screens/profile_screen.dart';
+import '../services/exportar.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import 'link_card.dart';
@@ -265,7 +267,7 @@ class PostTile extends StatelessWidget {
                 if (post.imageUrls.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8, right: 12),
-                    child: PostImages(urls: post.imageUrls),
+                    child: PostImages(urls: post.imageUrls, post: post),
                   ),
                 if (post.link != null)
                   Padding(
@@ -308,6 +310,15 @@ class PostTile extends StatelessWidget {
                     onPressed: () => compartir(context, post: post),
                     icon: const Icon(Icons.repeat, size: 21),
                   ),
+                  Builder(
+                    builder: (btn) => IconButton(
+                      tooltip: 'Compartir en otras redes',
+                      visualDensity: VisualDensity.compact,
+                      color: ZColors.gris,
+                      onPressed: () => compartirFuera(btn, post: post),
+                      icon: const Icon(Icons.share_outlined, size: 20),
+                    ),
+                  ),
                   const Spacer(),
                   PopupMenuButton<String>(
                     icon: const Icon(Icons.more_horiz, color: ZColors.gris),
@@ -318,6 +329,14 @@ class PostTile extends StatelessWidget {
                         if (!openOnTap && context.mounted) Navigator.of(context).pop();
                       } else if (v == 'fijar' || v == 'desfijar') {
                         await service.setPinned(post, v == 'fijar');
+                      } else if (v == 'guardar') {
+                        await guardarFotos(context, post.imageUrls, post: post);
+                      } else if (v == 'copiar') {
+                        await Clipboard.setData(ClipboardData(text: textoParaCompartir(post)));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(const SnackBar(content: Text('Texto copiado')));
+                        }
                       } else if (v == 'denunciar') {
                         await _report(context);
                       } else if (v == 'bloquear' && context.mounted) {
@@ -325,6 +344,12 @@ class PostTile extends StatelessWidget {
                       }
                     },
                     itemBuilder: (_) => [
+                      if (post.imageUrls.isNotEmpty)
+                        PopupMenuItem(
+                          value: 'guardar',
+                          child: Text(post.imageUrls.length == 1 ? 'Guardar foto' : 'Guardar fotos'),
+                        ),
+                      const PopupMenuItem(value: 'copiar', child: Text('Copiar texto')),
                       if (canPin)
                         PopupMenuItem(
                           value: showPinned ? 'desfijar' : 'fijar',
@@ -373,11 +398,14 @@ class PostTile extends StatelessWidget {
 
 /// Fotos de una publicación: 1 grande, o una cuadrícula de 2 a 4.
 class PostImages extends StatelessWidget {
-  const PostImages({super.key, required this.urls});
+  const PostImages({super.key, required this.urls, this.post});
   final List<String> urls;
 
+  /// Publicación a la que pertenecen (para guardar o compartir desde el visor).
+  final Post? post;
+
   void _open(BuildContext context, int i) => Navigator.of(context).push(MaterialPageRoute(
-      fullscreenDialog: true, builder: (_) => PhotoViewer(urls: urls, initial: i)));
+      fullscreenDialog: true, builder: (_) => PhotoViewer(urls: urls, initial: i, post: post)));
 
   Widget _img(BuildContext context, int i) => GestureDetector(
         onTap: () => _open(context, i),
@@ -421,29 +449,69 @@ class PostImages extends StatelessWidget {
   }
 }
 
-/// Visor a pantalla completa con zoom.
-class PhotoViewer extends StatelessWidget {
-  const PhotoViewer({super.key, required this.urls, this.initial = 0});
+/// Visor a pantalla completa con zoom. Si se conoce la publicación, permite guardar y compartir la foto.
+class PhotoViewer extends StatefulWidget {
+  const PhotoViewer({super.key, required this.urls, this.initial = 0, this.post});
   final List<String> urls;
   final int initial;
+  final Post? post;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  State<PhotoViewer> createState() => _PhotoViewerState();
+}
+
+class _PhotoViewerState extends State<PhotoViewer> {
+  late final _controller = PageController(initialPage: widget.initial);
+  late int _actual = widget.initial;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final post = widget.post;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
         backgroundColor: Colors.black,
-        appBar: AppBar(
-            backgroundColor: Colors.black,
-            foregroundColor: Colors.white,
-            surfaceTintColor: Colors.transparent),
-        body: PageView.builder(
-          controller: PageController(initialPage: initial),
-          itemCount: urls.length,
-          itemBuilder: (_, i) => InteractiveViewer(
-            maxScale: 4,
-            child: Center(child: Image.network(urls[i],
-                fit: BoxFit.contain, webHtmlElementStrategy: WebHtmlElementStrategy.fallback)),
-          ),
+        foregroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: widget.urls.length > 1
+            ? Text('${_actual + 1} / ${widget.urls.length}', style: const TextStyle(fontSize: 16))
+            : null,
+        actions: post == null
+            ? null
+            : [
+                IconButton(
+                  tooltip: 'Guardar foto',
+                  icon: const Icon(Icons.download),
+                  onPressed: () => guardarFotos(context, widget.urls, post: post, solo: _actual),
+                ),
+                Builder(
+                  builder: (btn) => IconButton(
+                    tooltip: 'Compartir en otras redes',
+                    icon: const Icon(Icons.share),
+                    onPressed: () => compartirFuera(btn, post: post, soloFoto: _actual),
+                  ),
+                ),
+              ],
+      ),
+      body: PageView.builder(
+        controller: _controller,
+        itemCount: widget.urls.length,
+        onPageChanged: (i) => setState(() => _actual = i),
+        itemBuilder: (_, i) => InteractiveViewer(
+          maxScale: 4,
+          child: Center(
+              child: Image.network(widget.urls[i],
+                  fit: BoxFit.contain, webHtmlElementStrategy: WebHtmlElementStrategy.fallback)),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// Pide una cita opcional y comparte la publicación (o el comentario) como un retweet.
