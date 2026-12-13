@@ -26,6 +26,7 @@ Más detalles en [TESTERS.md](TESTERS.md).
 ## ✨ Funciones
 
 - Publicar mensajes cortos, con hasta 4 fotos o un enlace (por ejemplo, a un vídeo)
+- Mensajes privados entre personas que se siguen mutuamente
 - Seguir a otras personas y ver su cronología («Para ti» y «Siguiendo»)
 - Dar me gusta, comentar y **responder a otros comentarios** (también a respuestas de respuestas)
 - Me gusta en comentarios y respuestas

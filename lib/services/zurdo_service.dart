@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../models/chat.dart';
 import '../models/comment.dart';
 import '../models/notification.dart';
 import '../models/post.dart';
@@ -325,6 +326,18 @@ class ZurdoService {
       // Si falta el índice, no bloqueamos el borrado de la cuenta.
     }
 
+    // Mis conversaciones privadas: borro mis mensajes y la conversación
+    try {
+      final chats = await _chats.where('members', arrayContains: myId).get();
+      for (final c in chats.docs) {
+        final mine = await c.reference.collection('messages').where('from', isEqualTo: myId).get();
+        await _deleteAll(mine.docs.map((d) => d.reference));
+        await c.reference.delete();
+      }
+    } catch (_) {
+      // No bloqueamos el borrado de la cuenta por esto.
+    }
+
     for (final sub in ['following', 'followers', 'blocked', 'notifications']) {
       final docs = await myRef.collection(sub).get();
       await _deleteAll(docs.docs.map((d) => d.reference));
@@ -457,6 +470,64 @@ class ZurdoService {
       .doc(otherId)
       .snapshots()
       .map((d) => d.exists);
+
+  /// Quién me sigue.
+  Stream<List<String>> followerIds() => _users
+      .doc(uid)
+      .collection('followers')
+      .snapshots()
+      .map((s) => s.docs.map((d) => d.id).toList());
+
+  /// La otra persona me sigue.
+  Stream<bool> followsMe(String otherId) => _users
+      .doc(uid)
+      .collection('followers')
+      .doc(otherId)
+      .snapshots()
+      .map((d) => d.exists);
+
+  /// Nos seguimos los dos: podemos escribirnos mensajes privados.
+  Stream<bool> isMutual(String otherId) =>
+      _combine(isFollowing(otherId), followsMe(otherId), (a, b) => a && b);
+
+  /// Personas a las que sigo y que me siguen.
+  Stream<List<String>> mutualIds() => _combine(followingIds(), followerIds(), (sigo, meSiguen) {
+        final s = meSiguen.toSet();
+        return sigo.where(s.contains).toList();
+      });
+
+  /// Junta dos streams y emite cuando ambos tienen valor.
+  static Stream<R> _combine<A, B, R>(Stream<A> a, Stream<B> b, R Function(A, B) f) {
+    late final StreamController<R> c;
+    StreamSubscription<A>? sa;
+    StreamSubscription<B>? sb;
+    late A va;
+    late B vb;
+    var hayA = false, hayB = false;
+    void emitir() {
+      if (hayA && hayB) c.add(f(va, vb));
+    }
+
+    c = StreamController<R>(
+      onListen: () {
+        sa = a.listen((v) {
+          va = v;
+          hayA = true;
+          emitir();
+        }, onError: c.addError);
+        sb = b.listen((v) {
+          vb = v;
+          hayB = true;
+          emitir();
+        }, onError: c.addError);
+      },
+      onCancel: () async {
+        await sa?.cancel();
+        await sb?.cancel();
+      },
+    );
+    return c.stream;
+  }
 
   /// Sigue o deja de seguir. Al empezar a seguir, avisa a la otra persona.
   Future<void> toggleFollow(String otherId) async {
@@ -775,6 +846,88 @@ class ZurdoService {
       batch.update(d.reference, {'read': true});
     }
     await batch.commit();
+  }
+
+  // ---------- Mensajes privados ----------
+  // Solo entre personas que se siguen mutuamente (lo comprueban también las reglas).
+
+  static const maxMessageChars = 1000;
+
+  CollectionReference<Map<String, dynamic>> get _chats => _db.collection('chats');
+
+  /// Id de la conversación con otra persona: los dos uids ordenados.
+  String chatIdWith(String otherId) {
+    final ids = [uid, otherId]..sort();
+    return ids.join('_');
+  }
+
+  /// Mis conversaciones, la más reciente primero.
+  Stream<List<Chat>> chats() => _chats
+      .where('members', arrayContains: uid)
+      .limit(200)
+      .snapshots()
+      .map((s) => s.docs.map(Chat.fromDoc).toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt)));
+
+  /// Conversaciones con mensajes sin leer (sin contar a los bloqueados).
+  Stream<int> unreadChats() => chats().map((list) {
+        final me = uid;
+        return list.where((c) => c.unreadFor(me) && !blocked.value.contains(c.otherId(me))).length;
+      });
+
+  Stream<Chat?> chat(String chatId) =>
+      _chats.doc(chatId).snapshots().map((d) => d.exists ? Chat.fromDoc(d) : null);
+
+  Stream<List<Message>> messages(String chatId) => _chats
+      .doc(chatId)
+      .collection('messages')
+      .orderBy('createdAt', descending: true)
+      .limit(200)
+      .snapshots()
+      .map((s) => s.docs.map(Message.fromDoc).toList());
+
+  Future<void> sendMessage(String otherId, String text) async {
+    final t = text.trim();
+    if (t.isEmpty) throw ZurdoException('El mensaje está vacío');
+    if (t.length > maxMessageChars) throw ZurdoException('Máximo $maxMessageChars caracteres');
+    if (blocked.value.contains(otherId)) throw ZurdoException('Has bloqueado a esta persona');
+    final me = uid;
+    final chatRef = _chats.doc(chatIdWith(otherId));
+    final msgRef = chatRef.collection('messages').doc();
+    final resumen = t.length > 100 ? '${t.substring(0, 97)}...' : t;
+    try {
+      await _db.runTransaction((tx) async {
+        final existe = (await tx.get(chatRef)).exists;
+        if (existe) {
+          tx.update(chatRef, {
+            'lastText': resumen,
+            'lastFrom': me,
+            'lastAt': FieldValue.serverTimestamp(),
+            'readAt.$me': FieldValue.serverTimestamp(),
+          });
+        } else {
+          tx.set(chatRef, {
+            'members': [me, otherId]..sort(),
+            'lastText': resumen,
+            'lastFrom': me,
+            'lastAt': FieldValue.serverTimestamp(),
+            'readAt': {me: FieldValue.serverTimestamp()},
+          });
+        }
+        tx.set(msgRef, {'from': me, 'text': t, 'createdAt': FieldValue.serverTimestamp()});
+      });
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        throw ZurdoException('Solo puedes escribir a quien sigues y te sigue');
+      }
+      rethrow;
+    }
+  }
+
+  /// Marca la conversación como leída por mí.
+  Future<void> markChatRead(String chatId) async {
+    try {
+      await _chats.doc(chatId).update({'readAt.$uid': FieldValue.serverTimestamp()});
+    } catch (_) {}
   }
 
   /// Obligatorio en Google Play para apps con contenido de usuarios.

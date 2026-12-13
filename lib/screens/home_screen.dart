@@ -4,6 +4,7 @@ import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/zurdo_logo.dart';
+import 'chats_screen.dart';
 import 'compose_screen.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
@@ -102,6 +103,7 @@ class _FeedPageState extends State<_FeedPage> {
   late final _feed = _service.feed();
   late final _pinned = _service.pinnedPost();
   late final _following = _service.followingIds();
+  late final _unreadChats = _service.unreadChats();
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +117,26 @@ class _FeedPageState extends State<_FeedPage> {
             const SizedBox(width: 10),
             Text('Zurdo', style: zTitle(24)),
           ]),
+          actions: [
+            StreamBuilder<int>(
+              stream: _unreadChats,
+              builder: (context, s) {
+                final n = s.data ?? 0;
+                return IconButton(
+                  tooltip: 'Mensajes',
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => const ChatsScreen())),
+                  icon: Badge(
+                    isLabelVisible: n > 0,
+                    backgroundColor: ZColors.rojo,
+                    label: Text(n > 9 ? '9+' : '$n'),
+                    child: const Icon(Icons.mail_outline, size: 26),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(width: 8),
+          ],
           bottom: const TabBar(
             indicatorColor: ZColors.rojo,
             indicatorWeight: 3,
