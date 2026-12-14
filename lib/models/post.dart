@@ -64,6 +64,7 @@ class Post {
     required this.likeCount,
     this.commentCount = 0,
     this.imageUrls = const [],
+    this.videoUrl,
     this.link,
     this.linkCredit,
     this.official = false,
@@ -83,6 +84,9 @@ class Post {
   /// Fotos subidas a Firebase Storage (máximo 4).
   final List<String> imageUrls;
 
+  /// Vídeo subido a Firebase Storage (uno como máximo, y no a la vez que fotos).
+  final String? videoUrl;
+
   /// Enlace adjunto (a otra red, un vídeo, una noticia...).
   final String? link;
 
@@ -99,7 +103,7 @@ class Post {
   final Quote? quote;
 
   /// Compartido sin añadir nada: solo muestra lo original.
-  bool get isPlainRepost => quote != null && text.isEmpty && imageUrls.isEmpty && link == null;
+  bool get isPlainRepost => quote != null && text.isEmpty && imageUrls.isEmpty && videoUrl == null && link == null;
 
   factory Post.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
@@ -114,6 +118,7 @@ class Post {
       likeCount: (d['likeCount'] as num?)?.toInt() ?? 0,
       commentCount: (d['commentCount'] as num?)?.toInt() ?? 0,
       imageUrls: (d['imageUrls'] as List?)?.whereType<String>().toList() ?? const [],
+      videoUrl: d['videoUrl'] as String?,
       link: d['link'] as String?,
       linkCredit: d['linkCredit'] as String?,
       official: d['official'] as bool? ?? false,

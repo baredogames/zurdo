@@ -26,6 +26,11 @@ class ZurdoService {
 
   static const maxChars = 280;
   static const maxImages = 4;
+
+  /// Vídeos: uno por publicación, de hasta 20 MB (lo mismo que en storage.rules)
+  /// y 1 minuto. Con este límite el gasto de Storage sigue siendo pequeño.
+  static const maxVideoBytes = 20 * 1024 * 1024;
+  static const maxVideoDuration = Duration(seconds: 60);
   static const maxLinkChars = 500;
 
   final _db = FirebaseFirestore.instance;
@@ -424,6 +429,26 @@ class ZurdoService {
     return files.take(limit).toList();
   }
 
+  /// Elige un vídeo de la galería. Si se graba con la cámara, se corta en 1 minuto.
+  Future<XFile?> pickVideo() => _picker.pickVideo(source: ImageSource.gallery, maxDuration: maxVideoDuration);
+
+  Future<String> _uploadVideo(Reference ref, XFile file) async {
+    final ext = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : 'mp4';
+    final type = switch (ext) {
+      'mov' => 'video/quicktime',
+      'webm' => 'video/webm',
+      '3gp' => 'video/3gpp',
+      'mkv' => 'video/x-matroska',
+      _ => 'video/mp4',
+    };
+    final bytes = await file.readAsBytes();
+    if (bytes.length > maxVideoBytes) {
+      throw ZurdoException('El vídeo es demasiado grande (máx. 20 MB, más o menos 1 minuto)');
+    }
+    await ref.putData(bytes, SettableMetadata(contentType: type));
+    return ref.getDownloadURL();
+  }
+
   Future<String> _upload(Reference ref, XFile file) async {
     final ext = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : 'jpg';
     final type = switch (ext) {
@@ -632,6 +657,7 @@ class ZurdoService {
   Future<String> publish({
     required String text,
     List<XFile> images = const [],
+    XFile? video,
     String? link,
     String? linkCredit,
     Quote? quote,
@@ -640,21 +666,24 @@ class ZurdoService {
     // Si no se añadió enlace aparte, usamos el primero que haya en el texto.
     final l = normalizeLink(link) ?? _urlRe.firstMatch(t)?.group(0);
     final credit = linkCredit?.trim() ?? '';
-    if (t.isEmpty && images.isEmpty && l == null && quote == null) {
+    if (t.isEmpty && images.isEmpty && video == null && l == null && quote == null) {
       throw ZurdoException('La publicación está vacía');
     }
     if (t.length > maxChars) throw ZurdoException('Máximo $maxChars caracteres');
     if (images.length > maxImages) throw ZurdoException('Máximo $maxImages fotos');
+    if (video != null && images.isNotEmpty) throw ZurdoException('Pon fotos o un vídeo, no las dos cosas');
     if (credit.length > 80) throw ZurdoException('El autor original es demasiado largo');
     final me = (await _users.doc(uid).get()).data();
     if (me == null) throw ZurdoException('No se encontró tu perfil');
 
     final ref = _posts.doc();
     final urls = <String>[];
+    String? videoUrl;
     try {
       for (var i = 0; i < images.length; i++) {
         urls.add(await _upload(_storage.ref('posts/$uid/${ref.id}/$i'), images[i]));
       }
+      if (video != null) videoUrl = await _uploadVideo(_storage.ref('posts/$uid/${ref.id}/video'), video);
       await ref.set({
         'authorId': uid,
         'authorName': me['name'],
@@ -663,6 +692,7 @@ class ZurdoService {
         'likeCount': 0,
         'createdAt': FieldValue.serverTimestamp(),
         if (urls.isNotEmpty) 'imageUrls': urls,
+        if (videoUrl != null) 'videoUrl': videoUrl,
         if (l != null) 'link': l,
         if (l != null && credit.isNotEmpty) 'linkCredit': credit,
         if (me['official'] == true) 'official': true,
@@ -698,7 +728,7 @@ class ZurdoService {
         authorId: post.authorId,
         authorName: post.authorName,
         authorHandle: post.authorHandle,
-        text: post.text.isNotEmpty ? post.text : (post.link ?? ''),
+        text: post.text.isNotEmpty ? post.text : (post.link ?? (post.videoUrl != null ? '🎥 Vídeo' : '')),
         imageUrl: post.imageUrls.isEmpty ? null : post.imageUrls.first,
       );
     }

@@ -9,6 +9,12 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*');
     }
 
+    // Vídeos de hasta 20 MB (aprox. 1 minuto grabado con el móvil)
+    function isVideo() {
+      return request.resource.size < 20 * 1024 * 1024
+        && request.resource.contentType.matches('video/.*');
+    }
+
     // Foto de perfil: avatars/{uid}/{archivo}
     match /avatars/{userId}/{file} {
       allow read: if signedIn();
@@ -16,10 +22,11 @@ service firebase.storage {
       allow delete: if signedIn() && request.auth.uid == userId;
     }
 
-    // Fotos de publicaciones: posts/{uid}/{postId}/{n}
+    // Fotos y vídeo de publicaciones: posts/{uid}/{postId}/{n} y posts/{uid}/{postId}/video
     match /posts/{userId}/{postId}/{file} {
       allow read: if signedIn();
-      allow create, update: if signedIn() && request.auth.uid == userId && isImage();
+      allow create, update: if signedIn() && request.auth.uid == userId
+        && ((file == 'video' && isVideo()) || (file != 'video' && isImage()));
       allow delete: if signedIn() && request.auth.uid == userId;
     }
 

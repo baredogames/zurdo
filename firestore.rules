@@ -113,10 +113,11 @@ service cloud.firestore {
         && request.resource.data.text.size() <= 280
         && request.resource.data.likeCount == 0
         && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text',
-             'likeCount', 'createdAt', 'imageUrls', 'link', 'linkCredit', 'official', 'verified', 'quote'])
-        // Texto, foto, enlace o algo compartido: al menos una de esas cosas
+             'likeCount', 'createdAt', 'imageUrls', 'videoUrl', 'link', 'linkCredit', 'official', 'verified', 'quote'])
+        // Texto, foto, vídeo, enlace o algo compartido: al menos una de esas cosas
         && (request.resource.data.text.size() > 0
             || 'imageUrls' in request.resource.data
+            || 'videoUrl' in request.resource.data
             || 'link' in request.resource.data
             || 'quote' in request.resource.data)
         // Compartir (retweet): la publicación original tiene que existir
@@ -138,6 +139,10 @@ service cloud.firestore {
             || (request.resource.data.imageUrls is list
                 && request.resource.data.imageUrls.size() >= 1
                 && request.resource.data.imageUrls.size() <= 4))
+        // Un vídeo como mucho, subido a nuestro Storage, y nunca junto con fotos
+        && (!('videoUrl' in request.resource.data)
+            || (storageUrl(request.resource.data.videoUrl)
+                && !('imageUrls' in request.resource.data)))
         && (!('link' in request.resource.data)
             || (request.resource.data.link is string
                 && request.resource.data.link.size() <= 500
