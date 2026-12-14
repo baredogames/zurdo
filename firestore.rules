@@ -20,6 +20,12 @@ service cloud.firestore {
     function isOfficial() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('official', false) == true;
     }
+    // Cuenta verificada (gratis): la marca una cuenta oficial tras revisar la solicitud.
+    // Si la persona cambia de nombre, deja de contar como verificada.
+    function isVerifiedUser() {
+      let u = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return u.get('verified', false) == true && u.get('verifiedName', '') == u.get('name', '');
+    }
     // El contador solo puede subir o bajar de uno en uno, y nunca por debajo de 0.
     function step(field) {
       let antes = resource.data.get(field, 0);
@@ -43,9 +49,12 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if signedIn();
-      // Nadie puede hacerse oficial a sí mismo.
+      // Nadie puede hacerse oficial ni verificarse a sí mismo.
       allow create: if signedIn() && request.auth.uid == userId
-        && !('official' in request.resource.data);
+        && !('official' in request.resource.data)
+        && !('verified' in request.resource.data)
+        && !('verifiedName' in request.resource.data)
+        && !('verifiedAt' in request.resource.data);
       // El dueño edita nombre/bio/foto y su contador de «siguiendo» (de uno en uno).
       // Los demás solo pueden cambiar el contador de seguidores, y solo a la vez que
       // crean o borran su propio documento en followers/ (es decir, al seguir o dejar de seguir).
@@ -62,6 +71,11 @@ service cloud.firestore {
                  && existsAfter(/databases/$(database)/documents/users/$(userId)/followers/$(request.auth.uid)))
               : (exists(/databases/$(database)/documents/users/$(userId)/followers/$(request.auth.uid))
                  && !existsAfter(/databases/$(database)/documents/users/$(userId)/followers/$(request.auth.uid)))))
+        // Una cuenta oficial verifica (o quita la verificación) a otra persona.
+        || (request.auth.uid != userId
+          && isOfficial()
+          && onlyChanged(['verified', 'verifiedName', 'verifiedAt'])
+          && request.resource.data.verified is bool)
       );
       allow delete: if signedIn() && request.auth.uid == userId;
 
@@ -85,7 +99,7 @@ service cloud.firestore {
         allow create: if signedIn()
           && request.auth.uid != userId
           && request.resource.data.fromId == request.auth.uid
-          && request.resource.data.type in ['comment', 'reply', 'repost', 'follow']
+          && request.resource.data.type in ['comment', 'reply', 'repost', 'follow', 'verificacion']
           && request.resource.data.read == false
           && (!('text' in request.resource.data) || request.resource.data.text.size() <= 120);
       }
@@ -99,7 +113,7 @@ service cloud.firestore {
         && request.resource.data.text.size() <= 280
         && request.resource.data.likeCount == 0
         && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text',
-             'likeCount', 'createdAt', 'imageUrls', 'link', 'linkCredit', 'official', 'quote'])
+             'likeCount', 'createdAt', 'imageUrls', 'link', 'linkCredit', 'official', 'verified', 'quote'])
         // Texto, foto, enlace o algo compartido: al menos una de esas cosas
         && (request.resource.data.text.size() > 0
             || 'imageUrls' in request.resource.data
@@ -130,7 +144,8 @@ service cloud.firestore {
                 && request.resource.data.link.matches('https?://.+')))
         && (!('linkCredit' in request.resource.data)
             || (request.resource.data.linkCredit is string && request.resource.data.linkCredit.size() <= 80))
-        && (!('official' in request.resource.data) || isOfficial());
+        && (!('official' in request.resource.data) || isOfficial())
+        && (!('verified' in request.resource.data) || isVerifiedUser());
       allow delete: if signedIn() && resource.data.authorId == request.auth.uid;
       // «Me gusta»: el contador sube o baja de uno en uno y solo a la vez que
       // se crea o borra tu propio documento en likes/.
@@ -255,6 +270,43 @@ service cloud.firestore {
           && mutuos(request.auth.uid, otro());
         allow delete: if miembro() && resource.data.from == request.auth.uid;
       }
+    }
+
+    // Solicitudes de verificación (gratis). El id es el uid de quien la pide.
+    // Requisitos: correo verificado (o Google/X), foto de perfil, bio y 30 días de antigüedad.
+    // Solo las cuentas oficiales las leen todas y las aprueban o rechazan.
+    match /verificationRequests/{reqId} {
+      function perfil() { return get(/databases/$(database)/documents/users/$(reqId)).data; }
+      allow read: if signedIn() && (request.auth.uid == reqId || isOfficial());
+      allow create: if signedIn() && request.auth.uid == reqId
+        && (request.auth.token.email_verified == true
+            || request.auth.token.firebase.sign_in_provider != 'password')
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'handle', 'reason', 'links', 'code',
+             'status', 'createdAt'])
+        && request.resource.data.uid == reqId
+        && request.resource.data.name == perfil().name
+        && request.resource.data.handle == perfil().handle
+        && request.resource.data.status == 'pendiente'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 10
+        && request.resource.data.reason.size() <= 300
+        && request.resource.data.links is list
+        && request.resource.data.links.size() >= 1
+        && request.resource.data.links.size() <= 3
+        && request.resource.data.code is string
+        && request.resource.data.code.size() <= 20
+        && perfil().get('photoUrl', '') != ''
+        && perfil().get('bio', '') != ''
+        && perfil().createdAt < request.time - duration.value(30, 'd');
+      allow update: if signedIn() && request.auth.uid != reqId && isOfficial()
+        && onlyChanged(['status', 'reviewedAt', 'reviewedBy', 'note'])
+        && request.resource.data.status in ['aprobada', 'rechazada']
+        && request.resource.data.reviewedBy == request.auth.uid
+        && (!('note' in request.resource.data)
+            || (request.resource.data.note is string && request.resource.data.note.size() <= 200));
+      // Quien la pidió puede retirarla o borrarla para volver a pedirla.
+      allow delete: if signedIn() && (request.auth.uid == reqId || isOfficial());
     }
 
     // Las denuncias solo se crean desde la app; se revisan en la consola de Firebase.

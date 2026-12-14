@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/post_tile.dart';
 import 'post_screen.dart';
 import 'profile_screen.dart';
+import 'verification_screen.dart';
 
 /// Avisos: quién comentó tus publicaciones y quién empezó a seguirte.
 class NotificationsScreen extends StatefulWidget {
@@ -29,7 +30,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   void _open(AppNotification n) {
-    final page = (n.type == 'comment' || n.type == 'reply' || n.type == 'repost') && n.postId != null
+    final page = n.type == 'verificacion'
+        ? const VerificationScreen()
+        : (n.type == 'comment' || n.type == 'reply' || n.type == 'repost') && n.postId != null
         ? PostScreen(postId: n.postId!)
         : ProfileScreen(userId: n.fromId, showBack: true);
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
@@ -73,6 +76,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 final isReply = n.type == 'reply';
                 final isRepost = n.type == 'repost';
                 final isComment = n.type == 'comment' || isReply;
+                if (n.type == 'verificacion') {
+                  return ListTile(
+                    tileColor: n.read ? null : ZColors.crema.withValues(alpha: 0.7),
+                    onTap: () => _open(n),
+                    leading: const CircleAvatar(
+                      backgroundColor: ZColors.crema,
+                      child: VerifiedBadge(size: 26),
+                    ),
+                    title: Text(n.text ?? 'Verificación de tu cuenta'),
+                    subtitle: Text('@${n.fromHandle} · ${timeAgo(n.createdAt)}'),
+                  );
+                }
                 return ListTile(
                   tileColor: n.read ? null : ZColors.crema.withValues(alpha: 0.7),
                   onTap: () => _open(n),

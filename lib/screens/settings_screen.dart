@@ -5,6 +5,8 @@ import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/acepto_normas.dart' show abrirWeb, kNormasUrl, kPrivacidadUrl;
+import 'verification_requests_screen.dart';
+import 'verification_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -34,6 +36,31 @@ class SettingsScreen extends StatelessWidget {
           ),
           const Divider(height: 1),
         ],
+        ListTile(
+          leading: const VerifiedBadge(size: 24),
+          title: const Text('Verificar mi cuenta'),
+          subtitle: const Text('Gratis. Insignia de cuenta auténtica'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const VerificationScreen())),
+        ),
+        const Divider(height: 1),
+        // Solo las cuentas oficiales revisan las solicitudes.
+        ValueListenableBuilder<List<String>>(
+          valueListenable: service.officialIds,
+          builder: (context, official, _) => !official.contains(service.uid)
+              ? const SizedBox.shrink()
+              : Column(children: [
+                  ListTile(
+                    leading: const OfficialBadge(size: 24),
+                    title: const Text('Solicitudes de verificación'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const VerificationRequestsScreen())),
+                  ),
+                  const Divider(height: 1),
+                ]),
+        ),
         ListTile(
           leading: const Icon(Icons.block),
           title: const Text('Usuarios bloqueados'),

@@ -338,6 +338,11 @@ class ZurdoService {
       // No bloqueamos el borrado de la cuenta por esto.
     }
 
+    // Mi solicitud de verificación, si la hay
+    try {
+      await _verificationRequests.doc(myId).delete();
+    } catch (_) {}
+
     for (final sub in ['following', 'followers', 'blocked', 'notifications']) {
       final docs = await myRef.collection(sub).get();
       await _deleteAll(docs.docs.map((d) => d.reference));
@@ -661,6 +666,7 @@ class ZurdoService {
         if (l != null) 'link': l,
         if (l != null && credit.isNotEmpty) 'linkCredit': credit,
         if (me['official'] == true) 'official': true,
+        if (me['official'] != true && isVerified(me)) 'verified': true,
         if (quote != null) 'quote': quote.toMap(),
       });
     } catch (_) {
@@ -929,6 +935,125 @@ class ZurdoService {
       await _chats.doc(chatId).update({'readAt.$uid': FieldValue.serverTimestamp()});
     } catch (_) {}
   }
+
+  // ---------- Verificación de cuentas (gratis) ----------
+
+  static const minDiasVerificacion = 30;
+  static const minPublicacionesVerificacion = 5;
+
+  /// Cuenta verificada: la aprobó una cuenta oficial y no ha cambiado de nombre desde entonces.
+  static bool isVerified(Map<String, dynamic>? u) =>
+      u != null && u['verified'] == true && u['verifiedName'] == u['name'];
+
+  CollectionReference<Map<String, dynamic>> get _verificationRequests =>
+      _db.collection('verificationRequests');
+
+  /// Código que la persona pone en la bio de otra red (X, Instagram, su web...) para
+  /// demostrar que esa cuenta también es suya.
+  String get verificationCode => 'zurdo-${uid.substring(0, 6).toUpperCase()}';
+
+  /// Mi solicitud de verificación (null si no he pedido ninguna).
+  Stream<Map<String, dynamic>?> myVerificationRequest() =>
+      _verificationRequests.doc(uid).snapshots().map((d) => d.data());
+
+  /// Lo que le falta a mi cuenta para poder pedir la verificación (vacía si nada).
+  Future<List<String>> verificationMissing() async {
+    final user = _auth.currentUser!;
+    final me = (await _users.doc(uid).get()).data() ?? {};
+    final faltan = <String>[];
+    if (usesPassword && !user.emailVerified) faltan.add('Verificar tu correo electrónico');
+    if ((me['photoUrl'] as String? ?? '').isEmpty) faltan.add('Poner una foto de perfil');
+    if ((me['bio'] as String? ?? '').trim().isEmpty) faltan.add('Escribir algo en tu bio');
+    final creada = (me['createdAt'] as Timestamp?)?.toDate();
+    final dias = creada == null ? 0 : DateTime.now().difference(creada).inDays;
+    if (dias < minDiasVerificacion) {
+      final quedan = minDiasVerificacion - dias;
+      faltan.add('Tener la cuenta al menos $minDiasVerificacion días '
+          '(te ${quedan == 1 ? 'queda 1 día' : 'quedan $quedan días'})');
+    }
+    final publicaciones = (await _posts.where('authorId', isEqualTo: uid).count().get()).count ?? 0;
+    if (publicaciones < minPublicacionesVerificacion) {
+      faltan.add('Haber publicado al menos $minPublicacionesVerificacion veces '
+          '(llevas $publicaciones)');
+    }
+    return faltan;
+  }
+
+  /// Envía la solicitud. [links] son enlaces a tus perfiles en otras redes o tu web.
+  Future<void> requestVerification({required String reason, required List<String> links}) async {
+    final r = reason.trim();
+    if (r.length < 10) throw ZurdoException('Cuéntanos un poco más por qué quieres verificarte');
+    if (r.length > 300) throw ZurdoException('El motivo puede tener como máximo 300 caracteres');
+    final enlaces = <String>[];
+    for (final l in links) {
+      final n = normalizeLink(l);
+      if (n != null && !enlaces.contains(n)) enlaces.add(n);
+    }
+    if (enlaces.isEmpty) throw ZurdoException('Añade al menos un enlace a otra red o a tu web');
+    if (enlaces.length > 3) throw ZurdoException('Como máximo 3 enlaces');
+    final me = (await _users.doc(uid).get()).data();
+    if (me == null) throw ZurdoException('No se encontró tu perfil');
+    final ref = _verificationRequests.doc(uid);
+    // Si ya había una (rechazada), se borra para poder pedirla de nuevo.
+    if ((await ref.get()).exists) await ref.delete();
+    await ref.set({
+      'uid': uid,
+      'name': me['name'],
+      'handle': me['handle'],
+      'reason': r,
+      'links': enlaces,
+      'code': verificationCode,
+      'status': 'pendiente',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Retira mi solicitud pendiente.
+  Future<void> cancelVerificationRequest() => _verificationRequests.doc(uid).delete();
+
+  /// Solicitudes pendientes (solo las ven las cuentas oficiales), las más antiguas primero.
+  Stream<List<Map<String, dynamic>>> pendingVerificationRequests() => _verificationRequests
+      .where('status', isEqualTo: 'pendiente')
+      .snapshots()
+      .map((s) {
+        final list = s.docs.map((d) => {...d.data(), 'id': d.id}).toList();
+        DateTime fecha(Map<String, dynamic> m) =>
+            (m['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now();
+        list.sort((a, b) => fecha(a).compareTo(fecha(b)));
+        return list;
+      });
+
+  /// Aprueba o rechaza una solicitud (solo cuentas oficiales) y avisa a la persona.
+  Future<void> reviewVerification(String userId, {required bool approve, String note = ''}) async {
+    final u = (await _users.doc(userId).get()).data();
+    if (u == null) throw ZurdoException('Ese usuario ya no existe');
+    final n = note.trim();
+    if (n.length > 200) throw ZurdoException('La nota puede tener como máximo 200 caracteres');
+    final batch = _db.batch();
+    if (approve) {
+      batch.update(_users.doc(userId), {
+        'verified': true,
+        'verifiedName': u['name'],
+        'verifiedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    batch.update(_verificationRequests.doc(userId), {
+      'status': approve ? 'aprobada' : 'rechazada',
+      'reviewedAt': FieldValue.serverTimestamp(),
+      'reviewedBy': uid,
+      if (n.isNotEmpty) 'note': n,
+    });
+    await batch.commit();
+    await _notify(userId,
+        type: 'verificacion',
+        text: approve
+            ? 'Tu cuenta ya está verificada'
+            : 'No hemos podido verificar tu cuenta${n.isEmpty ? '' : ': $n'}');
+  }
+
+  /// Quita la insignia a una cuenta verificada (solo cuentas oficiales).
+  Future<void> removeVerification(String userId) =>
+      _users.doc(userId).update({'verified': false});
 
   /// Obligatorio en Google Play para apps con contenido de usuarios.
   Future<void> report(Post post, String reason) => _db.collection('reports').add({
