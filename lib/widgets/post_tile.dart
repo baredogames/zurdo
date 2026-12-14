@@ -92,6 +92,25 @@ class OfficialBadge extends StatelessWidget {
       );
 }
 
+/// Insignia de cuenta verificada (gratis, tras revisar la solicitud).
+class VerifiedBadge extends StatelessWidget {
+  const VerifiedBadge({super.key, this.size = 16});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: 'Cuenta verificada',
+        child: Icon(Icons.verified, size: size, color: ZColors.amarilloOscuro),
+      );
+}
+
+/// Insignia que corresponde a un perfil: oficial, verificada o ninguna.
+Widget? badgeFor(Map<String, dynamic>? u, {double size = 16}) {
+  if (u?['official'] == true) return OfficialBadge(size: size);
+  if (ZurdoService.isVerified(u)) return VerifiedBadge(size: size);
+  return null;
+}
+
 /// Pide confirmación y bloquea. Devuelve true si se bloqueó.
 Future<bool> confirmBlock(BuildContext context, String userId, String handle) async {
   final ok = await showDialog<bool>(
@@ -250,7 +269,10 @@ class PostTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600)),
                   ),
-                  if (post.official) ...[const SizedBox(width: 3), const OfficialBadge()],
+                  if (post.official)
+                    ...[const SizedBox(width: 3), const OfficialBadge()]
+                  else if (post.verified)
+                    ...[const SizedBox(width: 3), const VerifiedBadge()],
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text('@${post.authorHandle} · ${timeAgo(post.createdAt)}',

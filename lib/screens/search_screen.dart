@@ -97,13 +97,14 @@ class _SearchScreenState extends State<SearchScreen> {
               final name = u['name'] as String? ?? '';
               final handle = u['handle'] as String? ?? '';
               final bio = u['bio'] as String? ?? '';
+              final badge = badgeFor(u);
               return ListTile(
                 onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => ProfileScreen(userId: id, showBack: true))),
                 leading: Avatar(name: name, handle: handle, photoUrl: u['photoUrl'] as String?),
                 title: Row(children: [
                   Flexible(child: Text(name, overflow: TextOverflow.ellipsis)),
-                  if (u['official'] == true) ...[const SizedBox(width: 4), const OfficialBadge()],
+                  if (badge != null) ...[const SizedBox(width: 4), badge],
                 ]),
                 subtitle: Text(bio.isEmpty ? '@$handle' : '@$handle · $bio',
                     maxLines: 1, overflow: TextOverflow.ellipsis),

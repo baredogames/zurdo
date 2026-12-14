@@ -118,7 +118,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final handle = u['handle'] as String? ?? '';
           final bio = u['bio'] as String? ?? '';
           final photoUrl = u['photoUrl'] as String?;
-          final official = u['official'] == true;
+          final badge = badgeFor(u, size: 20);
           final joined = (u['createdAt'] as Timestamp?)?.toDate();
 
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -160,14 +160,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               backgroundColor: Colors.black54,
                               child: Icon(Icons.more_vert, color: Colors.white),
                             ),
-                            onSelected: (_) => isBlocked
-                                ? _service.unblock(widget.userId)
-                                : confirmBlock(context, widget.userId, handle),
+                            onSelected: (v) {
+                              if (v == 'v') {
+                                _service.removeVerification(widget.userId);
+                              } else if (isBlocked) {
+                                _service.unblock(widget.userId);
+                              } else {
+                                confirmBlock(context, widget.userId, handle);
+                              }
+                            },
                             itemBuilder: (_) => [
                               PopupMenuItem(
                                 value: 'b',
                                 child: Text(isBlocked ? 'Desbloquear a @$handle' : 'Bloquear a @$handle'),
                               ),
+                              // Las cuentas oficiales pueden retirar la insignia de verificada.
+                              if (u['verified'] == true &&
+                                  _service.officialIds.value.contains(_service.uid))
+                                const PopupMenuItem(value: 'v', child: Text('Quitar verificación')),
                             ],
                           );
                         },
@@ -276,7 +286,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Flexible(child: Text(name, style: zTitle(22), overflow: TextOverflow.ellipsis)),
-                  if (official) ...[const SizedBox(width: 6), const OfficialBadge(size: 20)],
+                  if (badge != null) ...[const SizedBox(width: 6), badge],
                 ]),
                 Text('@$handle', style: const TextStyle(color: ZColors.gris)),
                 if (bio.isNotEmpty) ...[

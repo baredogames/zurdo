@@ -67,6 +67,7 @@ class Post {
     this.link,
     this.linkCredit,
     this.official = false,
+    this.verified = false,
     this.quote,
   });
 
@@ -91,6 +92,9 @@ class Post {
   /// Publicación de una cuenta oficial de Zurdo.
   final bool official;
 
+  /// Publicación de una cuenta verificada.
+  final bool verified;
+
   /// Publicación o comentario que se comparte (como un retweet). Con texto propio, es una cita.
   final Quote? quote;
 
@@ -113,6 +117,7 @@ class Post {
       link: d['link'] as String?,
       linkCredit: d['linkCredit'] as String?,
       official: d['official'] as bool? ?? false,
+      verified: d['verified'] as bool? ?? false,
       quote: Quote.fromMap(d['quote']),
     );
   }
