@@ -56,7 +56,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
     final file = await _service.pickVideo();
     if (file == null) return;
     if (await file.length() > ZurdoService.maxVideoBytes) {
-      m.showSnackBar(const SnackBar(content: Text('El vídeo es demasiado grande (máx. 20 MB, más o menos 1 minuto)')));
+      m.showSnackBar(const SnackBar(
+          content: Text('El vídeo es demasiado grande (máx. ${ZurdoService.maxVideoMb} MB)')));
       return;
     }
     final ctrl = videoLocal(file);
@@ -299,7 +300,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                 icon: const Icon(Icons.image_outlined, color: ZColors.morado),
               ),
               IconButton(
-                tooltip: 'Añadir vídeo (máx. 1 minuto)',
+                tooltip: 'Añadir vídeo (máx. 1 minuto y ${ZurdoService.maxVideoMb} MB)',
                 onPressed: canAddVideo ? _addVideo : null,
                 icon: const Icon(Icons.videocam_outlined, color: ZColors.morado),
               ),

@@ -11,6 +11,7 @@ import '../models/chat.dart';
 import '../models/comment.dart';
 import '../models/notification.dart';
 import '../models/post.dart';
+import 'video_local_io.dart' if (dart.library.js_interop) 'video_local_web.dart';
 
 class ZurdoException implements Exception {
   ZurdoException(this.message);
@@ -27,9 +28,10 @@ class ZurdoService {
   static const maxChars = 280;
   static const maxImages = 4;
 
-  /// Vídeos: uno por publicación, de hasta 20 MB (lo mismo que en storage.rules)
-  /// y 1 minuto. Con este límite el gasto de Storage sigue siendo pequeño.
-  static const maxVideoBytes = 20 * 1024 * 1024;
+  /// Vídeos: uno por publicación, de hasta 60 MB y 1 minuto.
+  /// Si cambias el tamaño, cámbialo también en storage.rules.
+  static const maxVideoMb = 60;
+  static const maxVideoBytes = maxVideoMb * 1024 * 1024;
   static const maxVideoDuration = Duration(seconds: 60);
   static const maxLinkChars = 500;
 
@@ -441,11 +443,10 @@ class ZurdoService {
       'mkv' => 'video/x-matroska',
       _ => 'video/mp4',
     };
-    final bytes = await file.readAsBytes();
-    if (bytes.length > maxVideoBytes) {
-      throw ZurdoException('El vídeo es demasiado grande (máx. 20 MB, más o menos 1 minuto)');
+    if (await file.length() > maxVideoBytes) {
+      throw ZurdoException('El vídeo es demasiado grande (máx. $maxVideoMb MB)');
     }
-    await ref.putData(bytes, SettableMetadata(contentType: type));
+    await subirVideo(ref, file, SettableMetadata(contentType: type));
     return ref.getDownloadURL();
   }
 

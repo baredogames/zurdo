@@ -9,9 +9,9 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*');
     }
 
-    // Vídeos de hasta 20 MB (aprox. 1 minuto grabado con el móvil)
+    // Vídeos de hasta 60 MB (lo mismo que maxVideoMb en zurdo_service.dart)
     function isVideo() {
-      return request.resource.size < 20 * 1024 * 1024
+      return request.resource.size <= 60 * 1024 * 1024
         && request.resource.contentType.matches('video/.*');
     }
 
