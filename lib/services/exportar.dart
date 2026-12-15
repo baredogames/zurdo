@@ -6,10 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 
 import '../models/post.dart';
+import 'enlaces.dart';
 import 'guardar_imagen_io.dart' if (dart.library.js_interop) 'guardar_imagen_web.dart' as plataforma;
-
-/// Dirección pública de Zurdo que se añade al compartir fuera.
-const zurdoWeb = 'https://zurdo-baredogames.web.app';
 
 /// Una foto descargada, con su tipo y un nombre de archivo.
 class _Foto {
@@ -120,4 +118,54 @@ Future<void> compartirFuera(BuildContext context, {required Post post, int? solo
     await Clipboard.setData(ClipboardData(text: texto));
     _aviso(m, 'Texto copiado. Pégalo donde quieras compartirlo');
   }
+}
+
+/// Compartir un perfil: copiar su enlace o abrir el menú de compartir del sistema.
+Future<void> compartirPerfil(BuildContext context,
+    {required String name, required String handle, required bool esMio}) async {
+  final m = ScaffoldMessenger.maybeOf(context);
+  final box = context.findRenderObject() as RenderBox?;
+  final origen = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+  final enlace = enlacePerfil(handle);
+  final texto = esMio ? 'Sígueme en Zurdo: $enlace' : '$name (@$handle) en Zurdo: $enlace';
+
+  Future<void> copiar() async {
+    try {
+      await Clipboard.setData(ClipboardData(text: enlace));
+      _aviso(m, 'Enlace copiado. Pégalo donde quieras compartirlo');
+    } catch (_) {
+      _aviso(m, 'No se pudo copiar. El enlace es $enlace');
+    }
+  }
+
+  await showModalBottomSheet<void>(
+    context: context,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          leading: const Icon(Icons.link),
+          title: const Text('Copiar enlace del perfil'),
+          subtitle: Text(enlace.replaceFirst('https://', '')),
+          onTap: () {
+            Navigator.pop(ctx);
+            copiar();
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.share_outlined),
+          title: const Text('Compartir en otras redes'),
+          onTap: () async {
+            Navigator.pop(ctx);
+            try {
+              // Se llama justo al tocar: los navegadores lo exigen.
+              await SharePlus.instance.share(ShareParams(text: texto, sharePositionOrigin: origen));
+            } catch (_) {
+              // Navegadores sin «compartir»: se copia el enlace.
+              await copiar();
+            }
+          },
+        ),
+      ]),
+    ),
+  );
 }

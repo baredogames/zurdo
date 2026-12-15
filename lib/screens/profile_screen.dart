@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../services/exportar.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/post_tile.dart';
@@ -141,6 +142,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         icon: const Icon(Icons.arrow_back, color: Colors.white),
                       ),
                     const Spacer(),
+                    if (handle.isNotEmpty) ...[
+                      Builder(
+                        builder: (btn) => IconButton.filled(
+                          style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                          tooltip: 'Compartir perfil',
+                          onPressed: () =>
+                              compartirPerfil(btn, name: name, handle: handle, esMio: _isMe),
+                          icon: const Icon(Icons.share_outlined, color: Colors.white),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
                     if (_isMe)
                       IconButton.filled(
                         style: IconButton.styleFrom(backgroundColor: Colors.black54),

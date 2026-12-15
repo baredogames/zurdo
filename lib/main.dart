@@ -7,10 +7,12 @@ import 'screens/complete_profile_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/verify_email_screen.dart';
+import 'services/enlaces.dart';
 import 'services/zurdo_service.dart';
 import 'theme.dart';
 
 Future<void> main() async {
+  leerEnlaceInicial();
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const ZurdoApp());
@@ -47,10 +49,19 @@ class ZurdoApp extends StatelessWidget {
           ),
         );
       },
-      home: const _Puerta(),
+      // Todas las direcciones (también /u/usuario) entran por la misma puerta; el
+      // perfil del enlace lo abre después HomeScreen.
+      onGenerateRoute: _ruta,
+      onGenerateInitialRoutes: (direccion) => [_ruta(RouteSettings(name: direccion))],
     );
   }
 }
+
+Route<dynamic> _ruta(RouteSettings settings) => MaterialPageRoute<void>(
+      // Conserva la dirección del perfil hasta que se abre; cualquier otra pasa a «/».
+      settings: RouteSettings(name: perfilPendiente == null ? '/' : settings.name),
+      builder: (_) => const _Puerta(),
+    );
 
 /// Ancho máximo de la app en pantallas grandes.
 const double _anchoMax = 600;

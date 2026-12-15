@@ -34,6 +34,7 @@ Más detalles en [TESTERS.md](TESTERS.md).
 - Avisos cuando alguien te comenta, te responde o empieza a seguirte
 - Buscar personas por su @usuario
 - Perfil con foto (se cambia con el icono de la cámara), nombre y biografía
+- **Compartir tu perfil** en otras redes con un enlace propio (`zurdo-baredogames.web.app/u/usuario`)
 - Bloquear usuarios y denunciar publicaciones
 - Cuentas oficiales con insignia ✔ y publicación fijada
 - Versión web: [zurdo-baredogames.web.app](https://zurdo-baredogames.web.app)

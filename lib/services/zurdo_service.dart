@@ -412,6 +412,12 @@ class ZurdoService {
   Stream<Map<String, dynamic>?> user(String userId) =>
       _users.doc(userId).snapshots().map((d) => d.data());
 
+  /// Identificador de la cuenta con ese @usuario, o null si no existe.
+  Future<String?> userIdByHandle(String handle) async {
+    final d = await _db.collection('handles').doc(normalizeHandle(handle)).get();
+    return d.data()?['uid'] as String?;
+  }
+
   Future<void> updateProfile({required String name, required String bio}) =>
       _users.doc(uid).update({'name': name.trim(), 'bio': bio.trim()});
 
