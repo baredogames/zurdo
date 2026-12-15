@@ -2,10 +2,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:video_player/video_player.dart';
 
+import '../services/video_local_io.dart' if (dart.library.js_interop) '../services/video_local_web.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/link_card.dart';
+import '../widgets/post_video.dart';
 
 class ComposeScreen extends StatefulWidget {
   const ComposeScreen({super.key});
@@ -19,6 +22,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
   final _text = TextEditingController();
   final _images = <XFile>[];
   final _previews = <Uint8List>[];
+  XFile? _video;
+  VideoPlayerController? _videoCtrl;
   String? _link;
   String? _credit;
   bool _enviando = false;
@@ -31,6 +36,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
 
   @override
   void dispose() {
+    _videoCtrl?.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -43,6 +49,52 @@ class _ComposeScreenState extends State<ComposeScreen> {
       _images.addAll(picked);
       _previews.addAll(bytes);
     });
+  }
+
+  Future<void> _addVideo() async {
+    final m = ScaffoldMessenger.of(context);
+    final file = await _service.pickVideo();
+    if (file == null) return;
+    if (await file.length() > ZurdoService.maxVideoBytes) {
+      m.showSnackBar(const SnackBar(
+          content: Text('El vídeo es demasiado grande (máx. ${ZurdoService.maxVideoMb} MB)')));
+      return;
+    }
+    final ctrl = videoLocal(file);
+    try {
+      await ctrl.initialize();
+    } catch (_) {
+      await ctrl.dispose();
+      m.showSnackBar(const SnackBar(content: Text('No se pudo abrir ese vídeo. Prueba con un MP4')));
+      return;
+    }
+    // Margen de 1 segundo: algunos móviles redondean la duración hacia arriba.
+    if (ctrl.value.duration > ZurdoService.maxVideoDuration + const Duration(seconds: 1)) {
+      await ctrl.dispose();
+      m.showSnackBar(const SnackBar(content: Text('El vídeo dura más de 1 minuto. Recórtalo y vuelve a probar')));
+      return;
+    }
+    if (!mounted) return ctrl.dispose();
+    final old = _videoCtrl;
+    setState(() {
+      _video = file;
+      _videoCtrl = ctrl;
+    });
+    _disposeLater(old);
+  }
+
+  /// El reproductor viejo se cierra después de redibujar, cuando ya no se muestra.
+  void _disposeLater(VideoPlayerController? c) {
+    if (c != null) WidgetsBinding.instance.addPostFrameCallback((_) => c.dispose());
+  }
+
+  void _removeVideo() {
+    final old = _videoCtrl;
+    setState(() {
+      _video = null;
+      _videoCtrl = null;
+    });
+    _disposeLater(old);
   }
 
   void _removePhoto(int i) => setState(() {
@@ -110,7 +162,9 @@ class _ComposeScreenState extends State<ComposeScreen> {
   Future<void> _publicar() async {
     setState(() => _enviando = true);
     try {
-      await _service.publish(text: _text.text, images: _images, link: _link, linkCredit: _credit);
+      await _videoCtrl?.pause();
+      await _service.publish(
+          text: _text.text, images: _images, video: _video, link: _link, linkCredit: _credit);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
@@ -130,9 +184,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
         : remaining <= 20
             ? const Color(0xFFB8860B)
             : ZColors.morado;
-    final hasContent = len > 0 || _images.isNotEmpty || _link != null;
+    final hasContent = len > 0 || _images.isNotEmpty || _video != null || _link != null;
     final canPost = hasContent && remaining >= 0 && !_enviando;
-    final canAddPhoto = _images.length < ZurdoService.maxImages && !_enviando;
+    // Fotos o vídeo: una cosa u otra.
+    final canAddPhoto = _images.length < ZurdoService.maxImages && _video == null && !_enviando;
+    final canAddVideo = _images.isEmpty && _video == null && !_enviando;
 
     return Scaffold(
       appBar: AppBar(
@@ -199,6 +255,30 @@ class _ComposeScreenState extends State<ComposeScreen> {
                     ]),
                   ),
                 ),
+              if (_videoCtrl != null) ...[
+                const SizedBox(height: 4),
+                Stack(children: [
+                  VideoBox(controller: _videoCtrl),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: IconButton.filled(
+                      style: IconButton.styleFrom(backgroundColor: Colors.black54, minimumSize: const Size(32, 32)),
+                      padding: EdgeInsets.zero,
+                      iconSize: 18,
+                      tooltip: 'Quitar vídeo',
+                      onPressed: _enviando ? null : _removeVideo,
+                      icon: const Icon(Icons.close, color: Colors.white),
+                    ),
+                  ),
+                ]),
+                if (_enviando)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('Subiendo el vídeo… puede tardar un poco',
+                        style: TextStyle(color: ZColors.gris)),
+                  ),
+              ],
               if (_link != null) ...[
                 const SizedBox(height: 12),
                 LinkCard(
@@ -218,6 +298,11 @@ class _ComposeScreenState extends State<ComposeScreen> {
                 tooltip: 'Añadir fotos',
                 onPressed: canAddPhoto ? _addPhotos : null,
                 icon: const Icon(Icons.image_outlined, color: ZColors.morado),
+              ),
+              IconButton(
+                tooltip: 'Añadir vídeo (máx. 1 minuto y ${ZurdoService.maxVideoMb} MB)',
+                onPressed: canAddVideo ? _addVideo : null,
+                icon: const Icon(Icons.videocam_outlined, color: ZColors.morado),
               ),
               IconButton(
                 tooltip: 'Añadir enlace',

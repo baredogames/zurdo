@@ -10,6 +10,7 @@ import '../services/exportar.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import 'link_card.dart';
+import 'post_video.dart';
 
 const _avatarColors = [ZColors.rojo, ZColors.morado, Color(0xFFB8860B), Color(0xFF2F6B5E)];
 
@@ -290,6 +291,11 @@ class PostTile extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 8, right: 12),
                     child: PostImages(urls: post.imageUrls, post: post),
+                  ),
+                if (post.videoUrl != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, right: 12),
+                    child: PostVideo(url: post.videoUrl!),
                   ),
                 if (post.link != null)
                   Padding(
