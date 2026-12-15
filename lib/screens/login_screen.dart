@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../services/enlaces.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/acepto_normas.dart';
@@ -140,6 +141,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 Text('Zurdo', style: zTitle(48)),
                 const SizedBox(height: 8),
                 const TricolorBar(),
+                // Llegó con un enlace de perfil: se abrirá en cuanto entre.
+                if (perfilPendiente != null) ...[
+                  const SizedBox(height: 20),
+                  Text(
+                    'Entra o crea tu cuenta para ver el perfil de @$perfilPendiente',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ],
                 const SizedBox(height: 32),
                 if (_registro) ...[
                   TextField(

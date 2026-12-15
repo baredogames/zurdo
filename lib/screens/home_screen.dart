@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/enlaces.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/post_tile.dart';
@@ -25,6 +26,29 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     ZurdoService.instance.startSession();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _abrirEnlace());
+  }
+
+  /// Si se llegó con un enlace de perfil (/u/usuario), lo abre encima del inicio.
+  Future<void> _abrirEnlace() async {
+    final handle = perfilPendiente;
+    if (handle == null || !mounted) return;
+    perfilPendiente = null;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    try {
+      final id = await ZurdoService.instance.userIdByHandle(handle);
+      if (!mounted) return;
+      if (id == null) {
+        messenger.showSnackBar(SnackBar(content: Text('No existe ninguna cuenta @$handle')));
+      } else {
+        await navigator.push(
+            MaterialPageRoute<void>(builder: (_) => ProfileScreen(userId: id, showBack: true)));
+      }
+    } catch (_) {
+      messenger.showSnackBar(SnackBar(content: Text('No se pudo abrir el perfil de @$handle')));
+    }
+    limpiarDireccion();
   }
 
   @override
