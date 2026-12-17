@@ -22,6 +22,22 @@ service firebase.storage {
       allow delete: if signedIn() && request.auth.uid == userId;
     }
 
+    // Foto de portada del perfil: covers/{uid}/{archivo}
+    match /covers/{userId}/{file} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == userId && isImage();
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+
+    // Fotos de mensajes privados: chats/{uid de quien la envía}/{chatId}/{messageId}
+    // El chatId son los dos uids unidos con «_»: solo ellos dos pueden verla.
+    match /chats/{userId}/{chatId}/{file} {
+      allow get: if signedIn() && request.auth.uid in chatId.split('_');
+      allow create: if signedIn() && request.auth.uid == userId
+        && userId in chatId.split('_') && isImage();
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+
     // Fotos y vídeo de publicaciones: posts/{uid}/{postId}/{n} y posts/{uid}/{postId}/video
     match /posts/{userId}/{postId}/{file} {
       allow read: if signedIn();

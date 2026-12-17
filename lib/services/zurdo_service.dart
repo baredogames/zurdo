@@ -309,6 +309,8 @@ class ZurdoService {
     await _deleteAll(posts.docs.map((d) => d.reference));
     await _deleteFolder(_storage.ref('posts/$myId'));
     await _deleteFolder(_storage.ref('avatars/$myId'));
+    await _deleteFolder(_storage.ref('covers/$myId'));
+    await _deleteFolder(_storage.ref('chats/$myId'));
 
     // A quienes sigo: quitarme de sus seguidores y bajar su contador
     final following = await myRef.collection('following').get();
@@ -481,12 +483,25 @@ class ZurdoService {
   }
 
   /// Sube la foto de perfil y la guarda en el perfil.
-  Future<void> setProfilePhoto(XFile file) async {
+  Future<void> setProfilePhoto(XFile file) =>
+      _setUserPhoto(file, carpeta: 'avatars', url: 'photoUrl', path: 'photoPath');
+
+  Future<void> removeProfilePhoto() => _removeUserPhoto(url: 'photoUrl', path: 'photoPath');
+
+  /// Sube la foto de portada (la de arriba del perfil) y la guarda en el perfil.
+  Future<void> setCoverPhoto(XFile file) =>
+      _setUserPhoto(file, carpeta: 'covers', url: 'coverUrl', path: 'coverPath');
+
+  Future<void> removeCoverPhoto() => _removeUserPhoto(url: 'coverUrl', path: 'coverPath');
+
+  /// [url] y [path] son los campos de users/{uid} donde se guarda.
+  Future<void> _setUserPhoto(XFile file,
+      {required String carpeta, required String url, required String path}) async {
     // Nombre nuevo cada vez: así nadie ve la foto antigua desde la caché.
-    final ref = _storage.ref('avatars/$uid/${DateTime.now().millisecondsSinceEpoch}.jpg');
-    final url = await _upload(ref, file);
-    final old = (await _users.doc(uid).get()).data()?['photoPath'] as String?;
-    await _users.doc(uid).update({'photoUrl': url, 'photoPath': ref.fullPath});
+    final ref = _storage.ref('$carpeta/$uid/${DateTime.now().millisecondsSinceEpoch}.jpg');
+    final enlace = await _upload(ref, file);
+    final old = (await _users.doc(uid).get()).data()?[path] as String?;
+    await _users.doc(uid).update({url: enlace, path: ref.fullPath});
     if (old != null && old != ref.fullPath) {
       try {
         await _storage.ref(old).delete();
@@ -494,9 +509,9 @@ class ZurdoService {
     }
   }
 
-  Future<void> removeProfilePhoto() async {
-    final old = (await _users.doc(uid).get()).data()?['photoPath'] as String?;
-    await _users.doc(uid).update({'photoUrl': FieldValue.delete(), 'photoPath': FieldValue.delete()});
+  Future<void> _removeUserPhoto({required String url, required String path}) async {
+    final old = (await _users.doc(uid).get()).data()?[path] as String?;
+    await _users.doc(uid).update({url: FieldValue.delete(), path: FieldValue.delete()});
     if (old != null) {
       try {
         await _storage.ref(old).delete();
@@ -971,16 +986,23 @@ class ZurdoService {
       .snapshots()
       .map((s) => s.docs.map(Message.fromDoc).toList());
 
-  Future<void> sendMessage(String otherId, String text) async {
-    final t = text.trim();
+  /// Envía un mensaje con texto, con una foto o con las dos cosas.
+  Future<void> sendMessage(String otherId, String text, {XFile? image}) async {
+    final escrito = text.trim();
+    final t = escrito.isEmpty && image != null ? Message.soloFoto : escrito;
     if (t.isEmpty) throw ZurdoException('El mensaje está vacío');
     if (t.length > maxMessageChars) throw ZurdoException('Máximo $maxMessageChars caracteres');
     if (blocked.value.contains(otherId)) throw ZurdoException('Has bloqueado a esta persona');
     final me = uid;
     final chatRef = _chats.doc(chatIdWith(otherId));
     final msgRef = chatRef.collection('messages').doc();
-    final resumen = t.length > 100 ? '${t.substring(0, 97)}...' : t;
+    // En la lista de conversaciones, las fotos se distinguen por la cámara.
+    final linea = image != null && escrito.isNotEmpty ? '📷 $t' : t;
+    final resumen = linea.length > 100 ? '${linea.substring(0, 97)}...' : linea;
+    final fotoRef = image == null ? null : _storage.ref('chats/$me/${chatRef.id}/${msgRef.id}');
+    var enviado = false;
     try {
+      final imageUrl = fotoRef == null ? null : await _upload(fotoRef, image!);
       await _db.runTransaction((tx) async {
         final existe = (await tx.get(chatRef)).exists;
         if (existe) {
@@ -999,13 +1021,26 @@ class ZurdoService {
             'readAt': {me: FieldValue.serverTimestamp()},
           });
         }
-        tx.set(msgRef, {'from': me, 'text': t, 'createdAt': FieldValue.serverTimestamp()});
+        tx.set(msgRef, {
+          'from': me,
+          'text': t,
+          'createdAt': FieldValue.serverTimestamp(),
+          if (imageUrl != null) 'imageUrl': imageUrl,
+        });
       });
+      enviado = true;
     } on FirebaseException catch (e) {
       if (e.code == 'permission-denied') {
         throw ZurdoException('Solo puedes escribir a quien sigues y te sigue');
       }
       rethrow;
+    } finally {
+      // Si el mensaje no llegó a enviarse, no dejamos la foto suelta en Storage.
+      if (!enviado && fotoRef != null) {
+        try {
+          await fotoRef.delete();
+        } catch (_) {}
+      }
     }
   }
 
