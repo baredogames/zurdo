@@ -147,7 +147,7 @@ class _PeopleListState extends State<_PeopleList> with AutomaticKeepAliveClientM
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (_, i) => i == list.length
                       ? _pie()
-                      : PersonTile(key: ValueKey(list[i]['id']), user: list[i]),
+                      : PersonTile(key: ValueKey(list[i]['id']), user: list[i], marcarTeSigue: true),
                 ),
         );
       },
