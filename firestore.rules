@@ -55,14 +55,15 @@ service cloud.firestore {
         && !('verified' in request.resource.data)
         && !('verifiedName' in request.resource.data)
         && !('verifiedAt' in request.resource.data);
-      // El dueño edita nombre/bio/foto y su contador de «siguiendo» (de uno en uno).
+      // El dueño edita nombre/bio/foto/portada y su contador de «siguiendo» (de uno en uno).
       // Los demás solo pueden cambiar el contador de seguidores, y solo a la vez que
       // crean o borran su propio documento en followers/ (es decir, al seguir o dejar de seguir).
       allow update: if signedIn() && (
         (request.auth.uid == userId
-          && onlyChanged(['name', 'bio', 'photoUrl', 'photoPath', 'following'])
+          && onlyChanged(['name', 'bio', 'photoUrl', 'photoPath', 'coverUrl', 'coverPath', 'following'])
           && (request.resource.data.get('following', 0) == resource.data.get('following', 0) || step('following'))
-          && (!('photoUrl' in request.resource.data) || storageUrl(request.resource.data.photoUrl)))
+          && (!('photoUrl' in request.resource.data) || storageUrl(request.resource.data.photoUrl))
+          && (!('coverUrl' in request.resource.data) || storageUrl(request.resource.data.coverUrl)))
         || (request.auth.uid != userId
           && onlyChanged(['followers'])
           && step('followers')
@@ -266,11 +267,13 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if miembro();
         allow create: if miembro() && verificado()
-          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt', 'imageUrl'])
           && request.resource.data.from == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 1000
+          // Foto opcional, subida a nuestro Storage
+          && (!('imageUrl' in request.resource.data) || storageUrl(request.resource.data.imageUrl))
           && request.resource.data.createdAt == request.time
           && mutuos(request.auth.uid, otro());
         allow delete: if miembro() && resource.data.from == request.auth.uid;

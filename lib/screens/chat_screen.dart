@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/chat.dart';
 import '../services/zurdo_service.dart';
@@ -27,6 +29,10 @@ class _ChatScreenState extends State<ChatScreen> {
   StreamSubscription<Chat?>? _chatSub;
   bool _enviando = false;
 
+  /// Foto elegida, pendiente de enviar, y sus bytes para la vista previa.
+  XFile? _foto;
+  Uint8List? _vistaPrevia;
+
   @override
   void initState() {
     super.initState();
@@ -43,13 +49,39 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
+  Future<void> _elegirFoto() async {
+    try {
+      final f = await _service.pickImage();
+      if (f == null) return;
+      final bytes = await f.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _foto = f;
+        _vistaPrevia = bytes;
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('No se pudo abrir esa foto')));
+      }
+    }
+  }
+
+  void _quitarFoto() => setState(() {
+        _foto = null;
+        _vistaPrevia = null;
+      });
+
   Future<void> _enviar() async {
     final t = _text.text.trim();
-    if (t.isEmpty || _enviando) return;
+    final foto = _foto;
+    if ((t.isEmpty && foto == null) || _enviando) return;
     setState(() => _enviando = true);
     try {
-      await _service.sendMessage(widget.otherId, t);
+      await _service.sendMessage(widget.otherId, t, image: foto);
+      if (!mounted) return;
       _text.clear();
+      _quitarFoto();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
@@ -133,9 +165,17 @@ class _ChatScreenState extends State<ChatScreen> {
                 if (!snap.data!) {
                   return const _Aviso('Solo podéis escribiros si os seguís mutuamente.');
                 }
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                final previa = _vistaPrevia;
+                final entrada = Padding(
+                  // Con clave para no perder el teclado al poner o quitar la foto.
+                  key: const ValueKey('entrada'),
+                  padding: const EdgeInsets.fromLTRB(4, 8, 8, 8),
                   child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    IconButton(
+                      tooltip: 'Enviar una foto',
+                      onPressed: _enviando ? null : _elegirFoto,
+                      icon: const Icon(Icons.image_outlined, color: ZColors.morado),
+                    ),
                     Expanded(
                       child: TextField(
                         controller: _text,
@@ -171,6 +211,36 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                   ]),
                 );
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (previa != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                        child: Stack(children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.memory(previa, width: 110, height: 110, fit: BoxFit.cover),
+                          ),
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: IconButton.filled(
+                              style: IconButton.styleFrom(
+                                  backgroundColor: Colors.black54, minimumSize: const Size(32, 32)),
+                              padding: EdgeInsets.zero,
+                              iconSize: 18,
+                              tooltip: 'Quitar foto',
+                              onPressed: _enviando ? null : _quitarFoto,
+                              icon: const Icon(Icons.close, color: Colors.white),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    entrada,
+                  ],
+                );
               },
             ),
           ),
@@ -199,6 +269,8 @@ class _Burbuja extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ancho = MediaQuery.sizeOf(context).width * 0.75;
+    final foto = message.imageUrl;
+    final texto = message.visibleText;
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -217,8 +289,15 @@ class _Burbuja extends StatelessWidget {
         child: Column(
           crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           children: [
-            SelectableText(message.text,
-                style: TextStyle(fontSize: 15, height: 1.3, color: mine ? Colors.white : ZColors.tinta)),
+            if (foto != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: _FotoMensaje(url: foto),
+              ),
+            if (texto.isNotEmpty)
+              SelectableText(texto,
+                  style:
+                      TextStyle(fontSize: 15, height: 1.3, color: mine ? Colors.white : ZColors.tinta)),
             const SizedBox(height: 2),
             Text(timeAgo(message.createdAt),
                 style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : ZColors.gris)),
@@ -227,4 +306,36 @@ class _Burbuja extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Foto dentro de un mensaje. Al tocarla se abre a pantalla completa.
+class _FotoMensaje extends StatelessWidget {
+  const _FotoMensaje({required this.url});
+  final String url;
+
+  static Widget _hueco(Widget child) => Container(
+      width: 200, height: 150, color: ZColors.linea, alignment: Alignment.center, child: child);
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(fullscreenDialog: true, builder: (_) => PhotoViewer(urls: [url]))),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320, maxHeight: 320),
+            child: Image.network(
+              url,
+              webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+              fit: BoxFit.contain,
+              cacheWidth: 900,
+              loadingBuilder: (_, child, progress) => progress == null
+                  ? child
+                  : _hueco(const CircularProgressIndicator(strokeWidth: 2)),
+              errorBuilder: (_, __, ___) =>
+                  _hueco(const Icon(Icons.broken_image_outlined, color: ZColors.gris)),
+            ),
+          ),
+        ),
+      );
 }

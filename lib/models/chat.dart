@@ -53,12 +53,28 @@ class Chat {
 
 /// Un mensaje dentro de una conversación.
 class Message {
-  Message({required this.id, required this.from, required this.text, required this.createdAt});
+  Message({
+    required this.id,
+    required this.from,
+    required this.text,
+    required this.createdAt,
+    this.imageUrl,
+  });
+
+  /// Texto que se guarda cuando se envía una foto sin escribir nada. Las versiones
+  /// anteriores de la app, que no muestran fotos, enseñan al menos este aviso.
+  static const soloFoto = '📷 Foto';
 
   final String id;
   final String from;
   final String text;
   final DateTime createdAt;
+
+  /// Foto del mensaje, si la lleva.
+  final String? imageUrl;
+
+  /// Lo que escribió la persona (vacío si solo mandó una foto).
+  String get visibleText => imageUrl != null && text == soloFoto ? '' : text;
 
   factory Message.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
@@ -66,6 +82,7 @@ class Message {
       id: doc.id,
       from: d['from'] as String? ?? '',
       text: d['text'] as String? ?? '',
+      imageUrl: d['imageUrl'] as String?,
       createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
   }

@@ -34,16 +34,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   bool get _isMe => widget.userId == _service.uid;
   bool _subiendoFoto = false;
+  bool _subiendoPortada = false;
 
-  Future<void> _cambiarFoto(bool tieneFoto) async {
-        XFile? elegida;
+  /// Cambia o quita la foto de perfil o, si [portada] es true, la de arriba del perfil.
+  Future<void> _cambiarFoto(bool tieneFoto, {bool portada = false}) async {
+    XFile? elegida;
     final accion = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: const Icon(Icons.photo_library),
-            title: const Text('Elegir foto de la galería'),
+            title: Text(portada ? 'Elegir foto de portada' : 'Elegir foto de la galería'),
             onTap: () async {
               // Safari exige abrir el selector justo al tocar
               elegida = await _service.pickImage();
@@ -53,7 +55,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if (tieneFoto)
             ListTile(
               leading: const Icon(Icons.delete_outline),
-              title: const Text('Quitar foto'),
+              title: Text(portada ? 'Quitar foto de portada' : 'Quitar foto'),
               onTap: () => Navigator.pop(ctx, 'quitar'),
             ),
         ]),
@@ -62,17 +64,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (accion == null) return;
     try {
       if (accion == 'quitar') {
-        await _service.removeProfilePhoto();
+        await (portada ? _service.removeCoverPhoto() : _service.removeProfilePhoto());
         return;
       }
       final file = elegida;
       if (file == null) return;
-      setState(() => _subiendoFoto = true);
-      await _service.setProfilePhoto(file);
+      if (!mounted) return;
+      setState(() => portada ? _subiendoPortada = true : _subiendoFoto = true);
+      await (portada ? _service.setCoverPhoto(file) : _service.setProfilePhoto(file));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
-      if (mounted) setState(() => _subiendoFoto = false);
+      if (mounted) setState(() => portada ? _subiendoPortada = false : _subiendoFoto = false);
     }
   }
 
@@ -125,6 +128,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final handle = u['handle'] as String? ?? '';
           final bio = u['bio'] as String? ?? '';
           final photoUrl = u['photoUrl'] as String?;
+          final coverUrl = u['coverUrl'] as String?;
           final badge = badgeFor(u, size: 20);
           final joined = (u['createdAt'] as Timestamp?)?.toDate();
 
@@ -135,7 +139,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               width: double.infinity,
               height: 188,
               child: Stack(children: [
-              const CubistBanner(height: 140),
+              _Portada(url: coverUrl, subiendo: _subiendoPortada),
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.all(8),
@@ -148,6 +152,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         icon: const Icon(Icons.arrow_back, color: Colors.white),
                       ),
                     const Spacer(),
+                    if (_isMe) ...[
+                      IconButton.filled(
+                        style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                        tooltip: 'Cambiar foto de portada',
+                        onPressed: _subiendoPortada
+                            ? null
+                            : () => _cambiarFoto(coverUrl != null, portada: true),
+                        icon: const Icon(Icons.add_photo_alternate_outlined, color: Colors.white),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
                     if (handle.isNotEmpty) ...[
                       Builder(
                         builder: (btn) => IconButton.filled(
@@ -360,6 +375,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ]);
         },
       ),
+    );
+  }
+}
+
+/// Parte de arriba del perfil: la foto de portada o, si no hay, el dibujo cubista.
+class _Portada extends StatelessWidget {
+  const _Portada({required this.url, required this.subiendo});
+  final String? url;
+  final bool subiendo;
+
+  static const _alto = 140.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final foto = url;
+    return SizedBox(
+      width: double.infinity,
+      height: _alto,
+      child: Stack(fit: StackFit.expand, children: [
+        if (foto == null)
+          const CubistBanner(height: _alto)
+        else
+          GestureDetector(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                fullscreenDialog: true, builder: (_) => PhotoViewer(urls: [foto]))),
+            child: Image.network(
+              foto,
+              webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+              fit: BoxFit.cover,
+              cacheWidth: 1600,
+              loadingBuilder: (_, child, progress) =>
+                  progress == null ? child : const ColoredBox(color: ZColors.linea),
+              errorBuilder: (_, __, ___) => const CubistBanner(height: _alto),
+            ),
+          ),
+        if (subiendo)
+          const ColoredBox(
+            color: Colors.black45,
+            child: Center(child: CircularProgressIndicator(color: Colors.white)),
+          ),
+      ]),
     );
   }
 }

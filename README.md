@@ -26,14 +26,14 @@ Más detalles en [TESTERS.md](TESTERS.md).
 ## ✨ Funciones
 
 - Publicar mensajes cortos, con hasta 4 fotos **o un vídeo** (máx. 1 minuto / 60 MB) y un enlace
-- Mensajes privados entre personas que se siguen mutuamente
+- Mensajes privados entre personas que se siguen mutuamente, con texto y **fotos**
 - Seguir a otras personas y ver su cronología («Para ti» y «Siguiendo»)
 - Dar me gusta, comentar y **responder a otros comentarios** (también a respuestas de respuestas)
 - Me gusta en comentarios y respuestas
 - **Compartir** (como un retweet) publicaciones, comentarios y respuestas, con cita opcional
 - Avisos cuando alguien te comenta, te responde o empieza a seguirte
 - Buscar personas por su @usuario
-- Perfil con foto (se cambia con el icono de la cámara), nombre y biografía
+- Perfil con foto (se cambia con el icono de la cámara), **foto de portada**, nombre y biografía
 - **Ver a quién sigue cada persona y quién la sigue**, tocando los contadores de su perfil
 - **Compartir tu perfil** en otras redes con un enlace propio (`zurdo-baredogames.web.app/u/usuario`)
 - Bloquear usuarios y denunciar publicaciones
