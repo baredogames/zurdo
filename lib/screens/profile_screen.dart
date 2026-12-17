@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/zurdo_logo.dart';
 import 'chat_screen.dart';
+import 'follows_screen.dart';
 import 'settings_screen.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -106,6 +107,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await _service.updateProfile(name: name.text, bio: bio.text);
     }
   }
+
+  void _verPersonas(String handle, {required bool seguidores}) =>
+      Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => FollowsScreen(
+              userId: widget.userId, handle: handle, verSeguidores: seguidores)));
 
   @override
   Widget build(BuildContext context) {
@@ -311,15 +317,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Text('Se unió en ${_meses[joined.month - 1]} de ${joined.year}',
                       style: const TextStyle(color: ZColors.gris)),
                 ],
-                const SizedBox(height: 8),
+                const SizedBox(height: 2),
                 Row(children: [
-                  _Count(n: u['following'], label: 'Siguiendo'),
+                  _Count(
+                    n: u['following'],
+                    label: 'Siguiendo',
+                    onTap: () => _verPersonas(handle, seguidores: false),
+                  ),
                   const SizedBox(width: 18),
-                  _Count(n: u['followers'], label: 'Seguidores'),
+                  _Count(
+                    n: u['followers'],
+                    label: 'Seguidores',
+                    onTap: () => _verPersonas(handle, seguidores: true),
+                  ),
                 ]),
               ]),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 4),
             const Divider(height: 1),
             Expanded(
               child: ValueListenableBuilder<Set<String>>(
@@ -351,13 +365,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _Count extends StatelessWidget {
-  const _Count({required this.n, required this.label});
+  const _Count({required this.n, required this.label, required this.onTap});
   final dynamic n;
   final String label;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Text.rich(TextSpan(children: [
-        TextSpan(text: '${(n as num?)?.toInt() ?? 0} ', style: const TextStyle(fontWeight: FontWeight.w700)),
-        TextSpan(text: label, style: const TextStyle(color: ZColors.gris)),
-      ]));
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          // Más alto que el texto, para acertar con el dedo.
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Text.rich(TextSpan(children: [
+            TextSpan(
+                text: '${(n as num?)?.toInt() ?? 0} ',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            TextSpan(text: label, style: const TextStyle(color: ZColors.gris)),
+          ])),
+        ),
+      );
 }
