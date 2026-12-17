@@ -135,9 +135,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             // La cabecera mide lo justo para que la foto y su botón de cámara queden
             // dentro: en Flutter lo que sobresale de un Stack no recibe toques.
+            // 148 + 48: en el móvil los botones ocupan 48 px de alto, no 40.
             SizedBox(
               width: double.infinity,
-              height: 188,
+              height: 196,
               child: Stack(children: [
               _Portada(url: coverUrl, subiendo: _subiendoPortada),
               SafeArea(
@@ -159,7 +160,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         onPressed: _subiendoPortada
                             ? null
                             : () => _cambiarFoto(coverUrl != null, portada: true),
-                        icon: const Icon(Icons.add_photo_alternate_outlined, color: Colors.white),
+                        icon: const Icon(Icons.image_outlined, color: Colors.white),
                       ),
                       const SizedBox(width: 4),
                     ],
@@ -316,7 +317,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ]),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Flexible(child: Text(name, style: zTitle(22), overflow: TextOverflow.ellipsis)),
