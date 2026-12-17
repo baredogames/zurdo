@@ -4,8 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../services/zurdo_service.dart';
 import '../theme.dart';
-import '../widgets/post_tile.dart';
-import 'profile_screen.dart';
+import '../widgets/person_tile.dart';
 
 /// Buscar personas por su @usuario para ver su perfil y seguirlas.
 class SearchScreen extends StatefulWidget {
@@ -91,53 +90,11 @@ class _SearchScreenState extends State<SearchScreen> {
           return ListView.separated(
             itemCount: list.length,
             separatorBuilder: (_, __) => const Divider(height: 1),
-            itemBuilder: (_, i) {
-              final u = list[i];
-              final id = u['id'] as String;
-              final name = u['name'] as String? ?? '';
-              final handle = u['handle'] as String? ?? '';
-              final bio = u['bio'] as String? ?? '';
-              final badge = badgeFor(u);
-              return ListTile(
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => ProfileScreen(userId: id, showBack: true))),
-                leading: Avatar(name: name, handle: handle, photoUrl: u['photoUrl'] as String?),
-                title: Row(children: [
-                  Flexible(child: Text(name, overflow: TextOverflow.ellipsis)),
-                  if (badge != null) ...[const SizedBox(width: 4), badge],
-                ]),
-                subtitle: Text(bio.isEmpty ? '@$handle' : '@$handle · $bio',
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: id == _service.uid ? null : _FollowButton(userId: id),
-              );
-            },
+            itemBuilder: (_, i) =>
+                PersonTile(key: ValueKey(list[i]['id']), user: list[i]),
           );
         },
       ),
     );
   }
-}
-
-class _FollowButton extends StatefulWidget {
-  const _FollowButton({required this.userId});
-  final String userId;
-
-  @override
-  State<_FollowButton> createState() => _FollowButtonState();
-}
-
-class _FollowButtonState extends State<_FollowButton> {
-  late final _following = ZurdoService.instance.isFollowing(widget.userId);
-
-  @override
-  Widget build(BuildContext context) => StreamBuilder<bool>(
-        stream: _following,
-        builder: (context, s) {
-          final following = s.data ?? false;
-          void toggle() => ZurdoService.instance.toggleFollow(widget.userId);
-          return following
-              ? OutlinedButton(onPressed: toggle, child: const Text('Siguiendo'))
-              : FilledButton(onPressed: toggle, child: const Text('Seguir'));
-        },
-      );
 }

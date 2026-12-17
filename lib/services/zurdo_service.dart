@@ -20,6 +20,15 @@ class ZurdoException implements Exception {
   String toString() => message;
 }
 
+/// Las dos listas de un perfil; [coleccion] es su subcolección en users/{id}.
+enum ListaPersonas {
+  siguiendo('following'),
+  seguidores('followers');
+
+  const ListaPersonas(this.coleccion);
+  final String coleccion;
+}
+
 /// Todo el acceso a Firebase de la app.
 class ZurdoService {
   ZurdoService._();
@@ -588,6 +597,40 @@ class ZurdoService {
         tx.update(_users.doc(otherId), {'followers': FieldValue.increment(delta)});
         return !following;
       });
+
+  /// Una página de las personas a las que sigue [userId] o que le siguen, las más
+  /// recientes primero. [cursor] es null cuando ya no hay más.
+  Future<
+      ({
+        List<Map<String, dynamic>> personas,
+        DocumentSnapshot<Map<String, dynamic>>? cursor,
+      })> peoplePage(
+    String userId,
+    ListaPersonas lista, {
+    DocumentSnapshot<Map<String, dynamic>>? despuesDe,
+  }) async {
+    const porPagina = 30; // Máximo de valores que admite Firestore en whereIn.
+    var q = _users
+        .doc(userId)
+        .collection(lista.coleccion)
+        .orderBy('at', descending: true)
+        .limit(porPagina);
+    if (despuesDe != null) q = q.startAfterDocument(despuesDe);
+    final rel = await q.get();
+    if (rel.docs.isEmpty) return (personas: <Map<String, dynamic>>[], cursor: null);
+
+    final ids = rel.docs.map((d) => d.id).toList();
+    final r = await _users.where(FieldPath.documentId, whereIn: ids).get();
+    final porId = {for (final d in r.docs) d.id: d.data()};
+    return (
+      // whereIn no respeta el orden. Quien haya borrado su cuenta no sale.
+      personas: [
+        for (final id in ids)
+          if (porId[id] case final datos?) {...datos, 'id': id},
+      ],
+      cursor: rel.docs.length < porPagina ? null : rel.docs.last,
+    );
+  }
 
   /// Busca usuarios cuyo @usuario empiece por el texto.
   Future<List<Map<String, dynamic>>> searchUsers(String query) async {
