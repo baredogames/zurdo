@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../services/compartir.dart';
 import '../services/enlaces.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
@@ -150,6 +151,20 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                   ),
                 ],
+                // Llegó con algo compartido desde otra app: se abrirá el editor al entrar.
+                ValueListenableBuilder<Compartido?>(
+                  valueListenable: compartidoPendiente,
+                  builder: (context, c, _) => c == null
+                      ? const SizedBox.shrink()
+                      : const Padding(
+                          padding: EdgeInsets.only(top: 20),
+                          child: Text(
+                            'Entra o crea tu cuenta para publicar lo que has compartido',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                ),
                 const SizedBox(height: 32),
                 if (_registro) ...[
                   TextField(

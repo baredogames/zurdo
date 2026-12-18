@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
+import '../services/compartir.dart';
 import '../services/video_local_io.dart' if (dart.library.js_interop) '../services/video_local_web.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
@@ -11,7 +12,10 @@ import '../widgets/link_card.dart';
 import '../widgets/post_video.dart';
 
 class ComposeScreen extends StatefulWidget {
-  const ComposeScreen({super.key});
+  const ComposeScreen({super.key, this.compartido});
+
+  /// Texto, enlace y fotos que llegan desde el menú «Compartir» de otra app.
+  final Compartido? compartido;
 
   @override
   State<ComposeScreen> createState() => _ComposeScreenState();
@@ -32,6 +36,44 @@ class _ComposeScreenState extends State<ComposeScreen> {
   void initState() {
     super.initState();
     _text.addListener(() => setState(() {}));
+    final c = widget.compartido;
+    if (c != null) {
+      _text.text = c.texto;
+      _link = c.enlace;
+      if (c.imagenes.isNotEmpty) _cargarCompartidas(c.imagenes);
+    }
+  }
+
+  /// Las fotos compartidas no pasan por el selector (que las reduce): las que
+  /// superan el límite de subida se descartan avisando.
+  Future<void> _cargarCompartidas(List<XFile> fotos) async {
+    final validas = <XFile>[];
+    final bytes = <Uint8List>[];
+    var descartadas = 0;
+    for (final f in fotos) {
+      try {
+        final b = await f.readAsBytes();
+        if (b.length > ZurdoService.maxImageBytes) {
+          descartadas++;
+        } else {
+          validas.add(f);
+          bytes.add(b);
+        }
+      } catch (_) {
+        descartadas++;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _images.addAll(validas);
+      _previews.addAll(bytes);
+    });
+    if (descartadas > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(descartadas == 1
+              ? 'Una foto no se ha añadido: no se pudo abrir o pasa de 5 MB'
+              : '$descartadas fotos no se han añadido: no se pudieron abrir o pasan de 5 MB')));
+    }
   }
 
   @override

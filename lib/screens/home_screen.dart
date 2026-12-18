@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/compartir.dart';
 import '../services/enlaces.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
@@ -26,7 +27,21 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     ZurdoService.instance.startSession();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _abrirEnlace());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _abrirEnlace();
+      _abrirCompartido();
+    });
+    compartidoPendiente.addListener(_abrirCompartido);
+  }
+
+  /// Si se compartió algo con Zurdo desde otra app, abre el editor con ello.
+  void _abrirCompartido() {
+    final c = compartidoPendiente.value;
+    if (c == null || !mounted) return;
+    compartidoPendiente.value = null;
+    compartidoAbierto();
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ComposeScreen(compartido: c), fullscreenDialog: true));
   }
 
   /// Si se llegó con un enlace de perfil (/u/usuario), lo abre encima del inicio.
@@ -53,6 +68,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    compartidoPendiente.removeListener(_abrirCompartido);
     ZurdoService.instance.endSession();
     super.dispose();
   }
