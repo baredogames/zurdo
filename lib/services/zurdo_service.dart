@@ -36,6 +36,7 @@ class ZurdoService {
 
   static const maxChars = 280;
   static const maxImages = 4;
+  static const maxImageBytes = 5 * 1024 * 1024;
 
   /// Vídeos: uno por publicación, de hasta 60 MB y 1 minuto.
   /// Si cambias el tamaño, cámbialo también en storage.rules.
@@ -477,7 +478,7 @@ class ZurdoService {
       _ => 'image/jpeg',
     };
     final bytes = await file.readAsBytes();
-    if (bytes.length > 5 * 1024 * 1024) throw ZurdoException('La foto es demasiado grande (máx. 5 MB)');
+    if (bytes.length > maxImageBytes) throw ZurdoException('La foto es demasiado grande (máx. 5 MB)');
     await ref.putData(bytes, SettableMetadata(contentType: type));
     return ref.getDownloadURL();
   }

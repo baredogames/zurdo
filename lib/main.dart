@@ -7,6 +7,7 @@ import 'screens/complete_profile_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/verify_email_screen.dart';
+import 'services/compartir.dart';
 import 'services/enlaces.dart';
 import 'services/zurdo_service.dart';
 import 'theme.dart';
@@ -14,6 +15,7 @@ import 'theme.dart';
 Future<void> main() async {
   leerEnlaceInicial();
   WidgetsFlutterBinding.ensureInitialized();
+  escucharCompartidos();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const ZurdoApp());
 }

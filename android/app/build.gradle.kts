@@ -19,7 +19,8 @@ android {
         checkReleaseBuilds = false
         abortOnError = false
     }
-    compileSdk = flutter.compileSdkVersion
+    // receive_sharing_intent pide compilar contra la API 37 (targetSdk no cambia).
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
