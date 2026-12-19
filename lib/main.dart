@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'firebase_options.dart';
 import 'screens/complete_profile_screen.dart';
@@ -16,6 +17,13 @@ Future<void> main() async {
   leerEnlaceInicial();
   WidgetsFlutterBinding.ensureInitialized();
   await cargarTema();
+  // Borde a borde en todas las versiones de Android (en Android 15 es obligatorio):
+  // las pantallas dejan sitio a las barras con AppBar, SafeArea y el padding de las listas.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarDividerColor: Colors.transparent,
+  ));
   escucharCompartidos();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const ZurdoApp());

@@ -68,7 +68,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
             final me = meSnap.data;
             final req = reqSnap.data;
             final status = req?['status'] as String?;
-            return ListView(padding: const EdgeInsets.all(20), children: [
+            // Android 15 dibuja de borde a borde: el final no debe quedar bajo la barra de navegación.
+            final abajo = MediaQuery.paddingOf(context).bottom;
+            return ListView(padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + abajo), children: [
               const _Explicacion(),
               const SizedBox(height: 20),
               if (ZurdoService.isVerified(me))

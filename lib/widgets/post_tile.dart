@@ -529,7 +529,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
                 ),
               ],
       ),
-      body: PageView.builder(
+      body: SafeArea(top: false, child: PageView.builder(
         controller: _controller,
         itemCount: widget.urls.length,
         onPageChanged: (i) => setState(() => _actual = i),
@@ -539,7 +539,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
               child: Image.network(widget.urls[i],
                   fit: BoxFit.contain, webHtmlElementStrategy: WebHtmlElementStrategy.fallback)),
         ),
-      ),
+      )),
     );
   }
 }
