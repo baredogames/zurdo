@@ -26,7 +26,7 @@ class VerificationRequestsScreen extends StatelessWidget {
           if (!snap.hasData) return const Center(child: CircularProgressIndicator());
           final list = snap.data!;
           if (list.isEmpty) {
-            return const Center(
+            return Center(
                 child: Text('No hay solicitudes pendientes', style: TextStyle(color: ZColors.gris)));
           }
           return ListView.separated(

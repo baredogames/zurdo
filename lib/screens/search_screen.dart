@@ -82,7 +82,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       ? 'Escribe el @usuario de alguien para encontrarle y seguirle.'
                       : 'No hay nadie con ese usuario.',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: ZColors.gris),
+                  style: TextStyle(color: ZColors.gris),
                 ),
               ),
             );

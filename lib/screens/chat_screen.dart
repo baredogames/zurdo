@@ -111,7 +111,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(name, overflow: TextOverflow.ellipsis, style: zTitle(17)),
                     if (handle.isNotEmpty)
-                      Text('@$handle', style: const TextStyle(fontSize: 13, color: ZColors.gris)),
+                      Text('@$handle', style: TextStyle(fontSize: 13, color: ZColors.gris)),
                   ]),
                 ),
               ]),
@@ -132,7 +132,7 @@ class _ChatScreenState extends State<ChatScreen> {
               if (!snap.hasData) return const Center(child: CircularProgressIndicator());
               final list = snap.data!;
               if (list.isEmpty) {
-                return const Center(
+                return Center(
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Text('Aún no os habéis escrito. ¡Saluda!',
@@ -174,7 +174,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     IconButton(
                       tooltip: 'Enviar una foto',
                       onPressed: _enviando ? null : _elegirFoto,
-                      icon: const Icon(Icons.image_outlined, color: ZColors.morado),
+                      icon: Icon(Icons.image_outlined, color: ZColors.morado),
                     ),
                     Expanded(
                       child: TextField(
@@ -183,7 +183,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         maxLines: 5,
                         maxLength: ZurdoService.maxMessageChars,
                         textCapitalization: TextCapitalization.sentences,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           hintText: 'Escribe un mensaje',
                           counterText: '',
                           isDense: true,
@@ -257,7 +257,7 @@ class _Aviso extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.all(16),
-        child: Text(texto, textAlign: TextAlign.center, style: const TextStyle(color: ZColors.gris)),
+        child: Text(texto, textAlign: TextAlign.center, style: TextStyle(color: ZColors.gris)),
       );
 }
 
@@ -333,7 +333,7 @@ class _FotoMensaje extends StatelessWidget {
                   ? child
                   : _hueco(const CircularProgressIndicator(strokeWidth: 2)),
               errorBuilder: (_, __, ___) =>
-                  _hueco(const Icon(Icons.broken_image_outlined, color: ZColors.gris)),
+                  _hueco(Icon(Icons.broken_image_outlined, color: ZColors.gris)),
             ),
           ),
         ),

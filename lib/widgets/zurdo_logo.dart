@@ -19,7 +19,7 @@ class _ZPainter extends CustomPainter {
     ([Offset(150, 64), Offset(116, 60), Offset(36, 150), Offset(80, 152)], ZColors.amarillo),
     ([Offset(116, 60), Offset(134, 62), Offset(70, 151), Offset(52, 150)], ZColors.amarilloOscuro),
     ([Offset(36, 150), Offset(178, 136), Offset(186, 180), Offset(24, 184)], ZColors.moradoClaro),
-    ([Offset(112, 143), Offset(178, 136), Offset(186, 180), Offset(122, 182)], ZColors.morado),
+    ([Offset(112, 143), Offset(178, 136), Offset(186, 180), Offset(122, 182)], ZColors.moradoMarca),
   ];
 
   @override
@@ -30,7 +30,7 @@ class _ZPainter extends CustomPainter {
       canvas.drawPath(path, Paint()..color = color);
     }
     final line = Paint()
-      ..color = ZColors.tinta
+      ..color = ZColors.tintaMarca
       ..strokeWidth = 3 * s
       ..style = PaintingStyle.stroke;
     canvas.drawLine(const Offset(30, 72) * s, const Offset(150, 64) * s, line);
@@ -55,7 +55,7 @@ class TricolorBar extends StatelessWidget {
         child: const Row(children: [
           Expanded(child: ColoredBox(color: ZColors.rojo)),
           Expanded(child: ColoredBox(color: ZColors.amarillo)),
-          Expanded(child: ColoredBox(color: ZColors.morado)),
+          Expanded(child: ColoredBox(color: ZColors.moradoMarca)),
         ]),
       );
 }
@@ -78,9 +78,9 @@ class _BannerPainter extends CustomPainter {
     ([Offset(90, 0), Offset(170, 0), Offset(120, 80)], ZColors.rojoOscuro),
     ([Offset(170, 0), Offset(300, 0), Offset(230, 140), Offset(110, 140), Offset(120, 80)], ZColors.amarillo),
     ([Offset(170, 0), Offset(220, 0), Offset(160, 140), Offset(110, 140), Offset(120, 80)], ZColors.amarilloOscuro),
-    ([Offset(300, 0), Offset(390, 0), Offset(390, 140), Offset(230, 140)], ZColors.morado),
+    ([Offset(300, 0), Offset(390, 0), Offset(390, 140), Offset(230, 140)], ZColors.moradoMarca),
     ([Offset(330, 0), Offset(390, 0), Offset(390, 90)], ZColors.moradoClaro),
-    ([Offset(0, 60), Offset(120, 80), Offset(110, 140), Offset(0, 140)], ZColors.crema),
+    ([Offset(0, 60), Offset(120, 80), Offset(110, 140), Offset(0, 140)], ZColors.cremaMarca),
   ];
 
   @override
@@ -91,7 +91,7 @@ class _BannerPainter extends CustomPainter {
       canvas.drawPath(Path()..addPolygon(pts, true), Paint()..color = color);
     }
     final line = Paint()
-      ..color = ZColors.tinta
+      ..color = ZColors.tintaMarca
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke;
     canvas.drawLine(const Offset(120, 80), const Offset(170, 0), line);

@@ -109,7 +109,7 @@ class _PostScreenState extends State<PostScreen> {
           }
           final post = snap.data;
           if (post == null) {
-            return const Center(
+            return Center(
                 child: Text('Esta publicación se ha borrado', style: TextStyle(color: ZColors.gris)));
           }
           final len = _text.text.trim().length;
@@ -145,7 +145,7 @@ class _PostScreenState extends State<PostScreen> {
                           child: Center(child: CircularProgressIndicator()),
                         )
                       else if (comments.isEmpty)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.all(32),
                           child: Text('Aún no hay comentarios. ¡Sé la primera persona en comentar!',
                               textAlign: TextAlign.center, style: TextStyle(color: ZColors.gris)),
@@ -171,11 +171,11 @@ class _PostScreenState extends State<PostScreen> {
                 color: ZColors.crema.withValues(alpha: 0.7),
                 padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
                 child: Row(children: [
-                  const Icon(Icons.reply, size: 18, color: ZColors.gris),
+                  Icon(Icons.reply, size: 18, color: ZColors.gris),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text('Respondiendo a @${_replyTo!.authorHandle}',
-                        overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris)),
+                        overflow: TextOverflow.ellipsis, style: TextStyle(color: ZColors.gris)),
                   ),
                   IconButton(
                     tooltip: 'Cancelar respuesta',
@@ -274,14 +274,14 @@ class _CommentTile extends StatelessWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: Text('@${comment.authorHandle} · ${timeAgo(comment.createdAt)}',
-                    overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris, fontSize: 13)),
+                    overflow: TextOverflow.ellipsis, style: TextStyle(color: ZColors.gris, fontSize: 13)),
               ),
             ]),
             if (comment.replyToHandle != null)
               Padding(
                 padding: const EdgeInsets.only(top: 1),
                 child: Text('En respuesta a @${comment.replyToHandle}',
-                    style: const TextStyle(color: ZColors.gris, fontSize: 12)),
+                    style: TextStyle(color: ZColors.gris, fontSize: 12)),
               ),
             const SizedBox(height: 2),
             Text(comment.text, style: const TextStyle(fontSize: 15, height: 1.35)),
@@ -317,7 +317,7 @@ class _CommentTile extends StatelessWidget {
           ]),
         ),
         PopupMenuButton<String>(
-          icon: const Icon(Icons.more_horiz, color: ZColors.gris, size: 20),
+          icon: Icon(Icons.more_horiz, color: ZColors.gris, size: 20),
           tooltip: 'Más opciones',
           onSelected: (v) async {
             if (v == 'borrar') {

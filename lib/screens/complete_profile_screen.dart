@@ -79,7 +79,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                     ? 'Elige cómo te verán los demás.'
                     : 'Has entrado como $email.\nElige cómo te verán los demás.',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: ZColors.gris),
+                style: TextStyle(color: ZColors.gris),
               ),
               const SizedBox(height: 24),
               TextField(
@@ -108,7 +108,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
               ),
               TextButton(
                 onPressed: _cargando ? null : _service.cancelIncompleteSignUp,
-                child: const Text('Cancelar', style: TextStyle(color: ZColors.gris)),
+                child: Text('Cancelar', style: TextStyle(color: ZColors.gris)),
               ),
             ]),
           ),

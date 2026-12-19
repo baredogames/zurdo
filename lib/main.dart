@@ -15,20 +15,63 @@ import 'theme.dart';
 Future<void> main() async {
   leerEnlaceInicial();
   WidgetsFlutterBinding.ensureInitialized();
+  await cargarTema();
   escucharCompartidos();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const ZurdoApp());
 }
 
-class ZurdoApp extends StatelessWidget {
+class ZurdoApp extends StatefulWidget {
   const ZurdoApp({super.key});
 
   @override
+  State<ZurdoApp> createState() => _ZurdoAppState();
+}
+
+class _ZurdoAppState extends State<ZurdoApp> {
+  final _claro = buildZurdoTheme();
+  final _oscuro = buildZurdoTheme(oscuro: true);
+
+  @override
+  void initState() {
+    super.initState();
+    temaElegido.addListener(_cambiarTema);
+  }
+
+  @override
+  void dispose() {
+    temaElegido.removeListener(_cambiarTema);
+    super.dispose();
+  }
+
+  void _cambiarTema() => setState(() {});
+
+  /// Los colores neutros (ZColors) se leen al construir cada pantalla: si cambia
+  /// el tema, se vuelven a construir todas, también las que son const.
+  void _redibujarTodo() {
+    void marcar(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(marcar);
+    }
+
+    if (mounted) (context as Element).visitChildren(marcar);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final modo = temaElegido.value;
+    final oscuro = modo == ThemeMode.dark ||
+        (modo == ThemeMode.system && MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+    if (oscuro != ZColors.oscuro) {
+      ZColors.oscuro = oscuro;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _redibujarTodo());
+    }
     return MaterialApp(
       title: 'Zurdo',
       debugShowCheckedModeBanner: false,
-      theme: buildZurdoTheme(),
+      theme: _claro,
+      darkTheme: _oscuro,
+      themeMode: oscuro ? ThemeMode.dark : ThemeMode.light,
       // En pantallas anchas (la web en un PC) la app se ve centrada con ancho de
       // móvil, como X; si no, las fotos y vistas previas salen enormes.
       builder: (context, child) {
@@ -39,8 +82,8 @@ class ZurdoApp extends StatelessWidget {
           child: Center(
             child: Container(
               width: _anchoMax,
-              decoration: const BoxDecoration(
-                color: Colors.white,
+              decoration: BoxDecoration(
+                color: ZColors.fondo,
                 border: Border.symmetric(vertical: BorderSide(color: ZColors.linea)),
               ),
               child: MediaQuery(

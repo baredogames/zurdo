@@ -35,7 +35,7 @@ class _AceptoNormasState extends State<AceptoNormas> {
 
   @override
   Widget build(BuildContext context) {
-    const enlace = TextStyle(color: ZColors.morado, decoration: TextDecoration.underline);
+    final enlace = TextStyle(color: ZColors.morado, decoration: TextDecoration.underline);
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Checkbox(
         value: widget.value,
@@ -47,7 +47,7 @@ class _AceptoNormasState extends State<AceptoNormas> {
           padding: const EdgeInsets.only(top: 12),
           child: Text.rich(
             TextSpan(
-              style: const TextStyle(fontSize: 14, height: 1.4, color: ZColors.tinta),
+              style: TextStyle(fontSize: 14, height: 1.4, color: ZColors.tinta),
               children: [
                 const TextSpan(text: 'Tengo 14 años o más y acepto las '),
                 TextSpan(text: 'normas de uso', style: enlace, recognizer: _tapNormas),

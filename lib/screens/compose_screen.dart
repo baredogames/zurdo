@@ -237,7 +237,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
         leadingWidth: 100,
         leading: TextButton(
           onPressed: _enviando ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancelar', style: TextStyle(color: ZColors.tinta, fontSize: 16)),
+          child: Text('Cancelar', style: TextStyle(color: ZColors.tinta, fontSize: 16)),
         ),
         actions: [
           Padding(
@@ -315,7 +315,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                   ),
                 ]),
                 if (_enviando)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text('Subiendo el vídeo… puede tardar un poco',
                         style: TextStyle(color: ZColors.gris)),
@@ -339,17 +339,17 @@ class _ComposeScreenState extends State<ComposeScreen> {
               IconButton(
                 tooltip: 'Añadir fotos',
                 onPressed: canAddPhoto ? _addPhotos : null,
-                icon: const Icon(Icons.image_outlined, color: ZColors.morado),
+                icon: Icon(Icons.image_outlined, color: ZColors.morado),
               ),
               IconButton(
                 tooltip: 'Añadir vídeo (máx. 1 minuto y ${ZurdoService.maxVideoMb} MB)',
                 onPressed: canAddVideo ? _addVideo : null,
-                icon: const Icon(Icons.videocam_outlined, color: ZColors.morado),
+                icon: Icon(Icons.videocam_outlined, color: ZColors.morado),
               ),
               IconButton(
                 tooltip: 'Añadir enlace',
                 onPressed: _enviando ? null : _editLink,
-                icon: const Icon(Icons.link, color: ZColors.morado),
+                icon: Icon(Icons.link, color: ZColors.morado),
               ),
               const Spacer(),
               Text('$remaining', style: TextStyle(color: color, fontWeight: FontWeight.w600)),

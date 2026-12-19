@@ -12,7 +12,7 @@ import '../theme.dart';
 import 'link_card.dart';
 import 'post_video.dart';
 
-const _avatarColors = [ZColors.rojo, ZColors.morado, Color(0xFFB8860B), Color(0xFF2F6B5E)];
+const _avatarColors = [ZColors.rojo, ZColors.moradoMarca, Color(0xFFB8860B), Color(0xFF2F6B5E)];
 
 class Avatar extends StatelessWidget {
   const Avatar({super.key, required this.name, required this.handle, this.radius = 22, this.photoUrl});
@@ -189,7 +189,7 @@ class PostList extends StatelessWidget {
       return Center(
           child: Padding(
               padding: const EdgeInsets.all(32),
-              child: Text(emptyText, textAlign: TextAlign.center, style: const TextStyle(color: ZColors.gris))));
+              child: Text(emptyText, textAlign: TextAlign.center, style: TextStyle(color: ZColors.gris))));
     }
     return ListView.separated(
       padding: const EdgeInsets.only(bottom: 96),
@@ -232,7 +232,7 @@ class PostTile extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 12, 4, 4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
        if (showPinned)
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(left: 26, bottom: 6),
           child: Row(children: [
             Icon(Icons.push_pin, size: 14, color: ZColors.gris),
@@ -244,11 +244,11 @@ class PostTile extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(left: 26, bottom: 6),
           child: Row(children: [
-            const Icon(Icons.repeat, size: 15, color: ZColors.gris),
+            Icon(Icons.repeat, size: 15, color: ZColors.gris),
             const SizedBox(width: 6),
             Flexible(
               child: Text(mine ? 'Has compartido' : '${post.authorName} ha compartido',
-                  overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris, fontSize: 13)),
+                  overflow: TextOverflow.ellipsis, style: TextStyle(color: ZColors.gris, fontSize: 13)),
             ),
           ]),
         ),
@@ -278,7 +278,7 @@ class PostTile extends StatelessWidget {
                   Flexible(
                     child: Text('@${post.authorHandle} · ${timeAgo(post.createdAt)}',
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: ZColors.gris)),
+                        style: TextStyle(color: ZColors.gris)),
                   ),
                 ]),
                 const SizedBox(height: 4),
@@ -349,7 +349,7 @@ class PostTile extends StatelessWidget {
                   ),
                   const Spacer(),
                   PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_horiz, color: ZColors.gris),
+                    icon: Icon(Icons.more_horiz, color: ZColors.gris),
                     tooltip: 'Más opciones',
                     onSelected: (v) async {
                       if (v == 'borrar') {
@@ -443,7 +443,7 @@ class PostImages extends StatelessWidget {
           loadingBuilder: (_, child, progress) =>
               progress == null ? child : Container(color: ZColors.linea),
           errorBuilder: (_, __, ___) => Container(
-              color: ZColors.linea, child: const Icon(Icons.broken_image_outlined, color: ZColors.gris)),
+              color: ZColors.linea, child: Icon(Icons.broken_image_outlined, color: ZColors.gris)),
         ),
       );
 
@@ -561,7 +561,7 @@ Future<void> compartir(BuildContext context, {required Post post, Comment? comme
           decoration: const InputDecoration(hintText: 'Añade un comentario (opcional)'),
         ),
         Text('@$quien: $texto',
-            maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris)),
+            maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(color: ZColors.gris)),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
@@ -613,11 +613,11 @@ class QuoteCard extends StatelessWidget {
             const SizedBox(width: 6),
             Flexible(
               child: Text('@${quote.authorHandle}',
-                  overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris)),
+                  overflow: TextOverflow.ellipsis, style: TextStyle(color: ZColors.gris)),
             ),
           ]),
           if (quote.isComment)
-            const Text('Comentario', style: TextStyle(color: ZColors.gris, fontSize: 12)),
+            Text('Comentario', style: TextStyle(color: ZColors.gris, fontSize: 12)),
           if (quote.text.isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(quote.text, maxLines: 6, overflow: TextOverflow.ellipsis,

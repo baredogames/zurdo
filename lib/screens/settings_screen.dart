@@ -20,7 +20,7 @@ class SettingsScreen extends StatelessWidget {
         // Cuentas antiguas con el correo sin verificar: siguen funcionando, pero se lo sugerimos.
         if (service.suggestVerification) ...[
           ListTile(
-            leading: const Icon(Icons.mark_email_unread_outlined, color: ZColors.morado),
+            leading: Icon(Icons.mark_email_unread_outlined, color: ZColors.morado),
             title: const Text('Verificar mi correo'),
             subtitle: const Text('Te enviamos un enlace. Así podrás recuperar la cuenta si olvidas la contraseña.'),
             onTap: () async {
@@ -61,6 +61,32 @@ class SettingsScreen extends StatelessWidget {
                   const Divider(height: 1),
                 ]),
         ),
+        // Claro / Oscuro / Sistema. Se guarda en este dispositivo.
+        ValueListenableBuilder<ThemeMode>(
+          valueListenable: temaElegido,
+          builder: (context, modo, _) => ListTile(
+            leading: Icon(modo == ThemeMode.dark
+                ? Icons.dark_mode_outlined
+                : modo == ThemeMode.light
+                    ? Icons.light_mode_outlined
+                    : Icons.brightness_auto_outlined),
+            title: const Text('Tema'),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: SegmentedButton<ThemeMode>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: ThemeMode.light, label: Text('Claro')),
+                  ButtonSegment(value: ThemeMode.dark, label: Text('Oscuro')),
+                  ButtonSegment(value: ThemeMode.system, label: Text('Sistema')),
+                ],
+                selected: {modo},
+                onSelectionChanged: (s) => guardarTema(s.first),
+              ),
+            ),
+          ),
+        ),
+        const Divider(height: 1),
         ListTile(
           leading: const Icon(Icons.block),
           title: const Text('Usuarios bloqueados'),
@@ -120,7 +146,7 @@ class SettingsScreen extends StatelessWidget {
               decoration: const InputDecoration(labelText: 'Escribe tu contraseña para confirmar'),
             )
           else
-            const Text('Para confirmar, te pediremos que vuelvas a entrar con tu cuenta.',
+            Text('Para confirmar, te pediremos que vuelvas a entrar con tu cuenta.',
                 style: TextStyle(color: ZColors.gris)),
         ]),
         actions: [
@@ -169,7 +195,7 @@ class BlockedUsersScreen extends StatelessWidget {
         valueListenable: service.blocked,
         builder: (context, blocked, _) {
           if (blocked.isEmpty) {
-            return const Center(
+            return Center(
                 child: Text('No has bloqueado a nadie', style: TextStyle(color: ZColors.gris)));
           }
           final ids = blocked.toList();

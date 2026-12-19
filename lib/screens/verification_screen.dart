@@ -187,11 +187,11 @@ class _Requisitos extends StatelessWidget {
         for (final f in faltan)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.radio_button_unchecked, color: ZColors.gris),
+            leading: Icon(Icons.radio_button_unchecked, color: ZColors.gris),
             title: Text(f),
           ),
         const SizedBox(height: 8),
-        const Text('Cuando lo cumplas, vuelve aquí para enviar la solicitud.',
+        Text('Cuando lo cumplas, vuelve aquí para enviar la solicitud.',
             style: TextStyle(color: ZColors.gris)),
       ]);
 }
@@ -202,7 +202,7 @@ class _Pendiente extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _Estado(
-        icon: const Icon(Icons.hourglass_top, size: 40, color: ZColors.morado),
+        icon: Icon(Icons.hourglass_top, size: 40, color: ZColors.morado),
         title: 'Solicitud enviada',
         text: 'La revisaremos a mano y te avisaremos en «Avisos». Mientras tanto, deja este '
             'código en la bio de tu otra red:',
@@ -228,7 +228,7 @@ class _Estado extends StatelessWidget {
         const SizedBox(height: 12),
         Text(title, style: zTitle(20), textAlign: TextAlign.center),
         const SizedBox(height: 8),
-        Text(text, textAlign: TextAlign.center, style: const TextStyle(color: ZColors.gris)),
+        Text(text, textAlign: TextAlign.center, style: TextStyle(color: ZColors.gris)),
         if (extra != null) ...[const SizedBox(height: 12), extra!],
         if (action != null) ...[const SizedBox(height: 12), action!],
       ]);
@@ -255,7 +255,7 @@ class _Codigo extends StatelessWidget {
               SelectableText(code,
                   style: const TextStyle(fontFamily: 'monospace', fontSize: 18, fontWeight: FontWeight.w600)),
               const SizedBox(width: 12),
-              const Icon(Icons.copy, size: 18, color: ZColors.gris),
+              Icon(Icons.copy, size: 18, color: ZColors.gris),
             ]),
           ),
         ),
