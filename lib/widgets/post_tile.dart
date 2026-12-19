@@ -295,7 +295,7 @@ class PostTile extends StatelessWidget {
                 if (post.videoUrl != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8, right: 12),
-                    child: PostVideo(url: post.videoUrl!),
+                    child: PostVideo(url: post.videoUrl!, post: post),
                   ),
                 if (post.link != null)
                   Padding(
@@ -359,6 +359,8 @@ class PostTile extends StatelessWidget {
                         await service.setPinned(post, v == 'fijar');
                       } else if (v == 'guardar') {
                         await guardarFotos(context, post.imageUrls, post: post);
+                      } else if (v == 'guardarVideo') {
+                        await guardarVideo(context, post.videoUrl!, post: post);
                       } else if (v == 'copiar') {
                         final m = ScaffoldMessenger.maybeOf(context);
                         await Clipboard.setData(ClipboardData(text: textoParaCompartir(post)));
@@ -375,6 +377,8 @@ class PostTile extends StatelessWidget {
                           value: 'guardar',
                           child: Text(post.imageUrls.length == 1 ? 'Guardar foto' : 'Guardar fotos'),
                         ),
+                      if (post.videoUrl != null)
+                        const PopupMenuItem(value: 'guardarVideo', child: Text('Guardar vídeo')),
                       const PopupMenuItem(value: 'copiar', child: Text('Copiar texto')),
                       if (canPin)
                         PopupMenuItem(
