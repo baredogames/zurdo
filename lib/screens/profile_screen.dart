@@ -347,6 +347,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     onTap: () => _verPersonas(handle, seguidores: true),
                   ),
                 ]),
+                // En el perfil oficial de @zurdo: cuántas personas hay en Zurdo.
+                if (handle == 'zurdo') const _TotalUsuarios(),
               ]),
             ),
             const SizedBox(height: 4),
@@ -443,3 +445,30 @@ class _Count extends StatelessWidget {
         ),
       );
 }
+
+/// «N personas en Zurdo», con una consulta de conteo.
+class _TotalUsuarios extends StatelessWidget {
+  const _TotalUsuarios();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<int>(
+        future: ZurdoService.instance.totalUsers(),
+        builder: (context, snap) {
+          final n = snap.data;
+          if (n == null || n == 0) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(children: [
+              Icon(Icons.groups_outlined, size: 18, color: ZColors.morado),
+              const SizedBox(width: 6),
+              Text(n == 1 ? '1 persona en Zurdo' : '${formatearNumero(n)} personas en Zurdo',
+                  style: TextStyle(color: ZColors.gris)),
+            ]),
+          );
+        },
+      );
+}
+
+/// 12345 → «12.345».
+String formatearNumero(int n) =>
+    n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');

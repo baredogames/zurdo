@@ -5,6 +5,7 @@ import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/acepto_normas.dart' show abrirWeb, kNormasUrl, kPrivacidadUrl;
+import 'profile_screen.dart' show formatearNumero;
 import 'verification_requests_screen.dart';
 import 'verification_screen.dart';
 
@@ -107,6 +108,21 @@ class SettingsScreen extends StatelessWidget {
           title: const Text('Política de privacidad'),
           trailing: const Icon(Icons.open_in_new, size: 20),
           onTap: () => abrirWeb(kPrivacidadUrl),
+        ),
+        const Divider(height: 1),
+        // Acerca de Zurdo: cuántas personas hay registradas (consulta de conteo).
+        FutureBuilder<int>(
+          future: service.totalUsers(),
+          builder: (context, snap) => ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text('Acerca de Zurdo'),
+            subtitle: Text(switch (snap.data) {
+              null => 'Contando personas…',
+              0 => 'No se pudo contar ahora mismo',
+              1 => '1 persona registrada',
+              final n => '${formatearNumero(n)} personas registradas',
+            }),
+          ),
         ),
         const Divider(height: 1),
         ListTile(
