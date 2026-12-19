@@ -226,7 +226,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 // Solo el icono de la cámara cambia la foto; tocar el círculo no hace nada.
                 child: Stack(clipBehavior: Clip.none, children: [
                     Container(
-                      decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: ZColors.fondo),
                       padding: const EdgeInsets.all(4),
                       child: Avatar(name: name, handle: handle, radius: 40, photoUrl: photoUrl),
                     ),
@@ -252,11 +252,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               customBorder: const CircleBorder(),
                               onTap: () => _cambiarFoto(photoUrl != null),
                               // Zona táctil de 42 px alrededor del icono para acertar con el dedo.
-                              child: const Padding(
+                              child: Padding(
                                 padding: EdgeInsets.all(6),
                                 child: CircleAvatar(
                                   radius: 15,
-                                  backgroundColor: ZColors.morado,
+                                  backgroundColor: ZColors.moradoMarca,
                                   child: Icon(Icons.photo_camera, size: 16, color: Colors.white),
                                 ),
                               ),
@@ -323,7 +323,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Flexible(child: Text(name, style: zTitle(22), overflow: TextOverflow.ellipsis)),
                   if (badge != null) ...[const SizedBox(width: 6), badge],
                 ]),
-                Text('@$handle', style: const TextStyle(color: ZColors.gris)),
+                Text('@$handle', style: TextStyle(color: ZColors.gris)),
                 if (bio.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(bio, style: const TextStyle(fontSize: 15, height: 1.35)),
@@ -331,7 +331,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 if (joined != null) ...[
                   const SizedBox(height: 8),
                   Text('Se unió en ${_meses[joined.month - 1]} de ${joined.year}',
-                      style: const TextStyle(color: ZColors.gris)),
+                      style: TextStyle(color: ZColors.gris)),
                 ],
                 const SizedBox(height: 2),
                 Row(children: [
@@ -347,6 +347,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     onTap: () => _verPersonas(handle, seguidores: true),
                   ),
                 ]),
+                // En el perfil oficial de @zurdo: cuántas personas hay en Zurdo.
+                if (handle == 'zurdo') const _TotalUsuarios(),
               ]),
             ),
             const SizedBox(height: 4),
@@ -357,7 +359,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 builder: (context, blocked, _) => blocked.contains(widget.userId)
                     ? Center(
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          const Text('Has bloqueado a esta persona',
+                          Text('Has bloqueado a esta persona',
                               style: TextStyle(color: ZColors.gris)),
                           TextButton(
                             onPressed: () => _service.unblock(widget.userId),
@@ -407,7 +409,7 @@ class _Portada extends StatelessWidget {
               fit: BoxFit.cover,
               cacheWidth: 1600,
               loadingBuilder: (_, child, progress) =>
-                  progress == null ? child : const ColoredBox(color: ZColors.linea),
+                  progress == null ? child : ColoredBox(color: ZColors.linea),
               errorBuilder: (_, __, ___) => const CubistBanner(height: _alto),
             ),
           ),
@@ -438,8 +440,35 @@ class _Count extends StatelessWidget {
             TextSpan(
                 text: '${(n as num?)?.toInt() ?? 0} ',
                 style: const TextStyle(fontWeight: FontWeight.w700)),
-            TextSpan(text: label, style: const TextStyle(color: ZColors.gris)),
+            TextSpan(text: label, style: TextStyle(color: ZColors.gris)),
           ])),
         ),
       );
 }
+
+/// «N personas en Zurdo», con una consulta de conteo.
+class _TotalUsuarios extends StatelessWidget {
+  const _TotalUsuarios();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<int>(
+        future: ZurdoService.instance.totalUsers(),
+        builder: (context, snap) {
+          final n = snap.data;
+          if (n == null || n == 0) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(children: [
+              Icon(Icons.groups_outlined, size: 18, color: ZColors.morado),
+              const SizedBox(width: 6),
+              Text(n == 1 ? '1 persona en Zurdo' : '${formatearNumero(n)} personas en Zurdo',
+                  style: TextStyle(color: ZColors.gris)),
+            ]),
+          );
+        },
+      );
+}
+
+/// 12345 → «12.345».
+String formatearNumero(int n) =>
+    n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');

@@ -100,7 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
           setState(() => _tab = i);
           if (i == 2) ZurdoService.instance.markAllRead();
         },
-        backgroundColor: Colors.white,
+        backgroundColor: ZColors.fondo,
         indicatorColor: ZColors.crema,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
         destinations: [
@@ -177,7 +177,7 @@ class _FeedPageState extends State<_FeedPage> {
             ),
             const SizedBox(width: 8),
           ],
-          bottom: const TabBar(
+          bottom: TabBar(
             indicatorColor: ZColors.rojo,
             indicatorWeight: 3,
             labelColor: ZColors.tinta,

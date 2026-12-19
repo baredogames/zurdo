@@ -199,7 +199,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     alignment: Alignment.centerRight,
                     child: TextButton(
                       onPressed: _cargando ? null : _olvideContrasena,
-                      child: const Text('¿Has olvidado la contraseña?',
+                      child: Text('¿Has olvidado la contraseña?',
                           style: TextStyle(color: ZColors.gris)),
                     ),
                   ),
@@ -222,10 +222,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     _error = null;
                   }),
                   child: Text(_registro ? 'Ya tengo cuenta' : 'Crear una cuenta nueva',
-                      style: const TextStyle(color: ZColors.morado)),
+                      style: TextStyle(color: ZColors.morado)),
                 ),
                 const SizedBox(height: 16),
-                const Row(children: [
+                Row(children: [
                   Expanded(child: Divider()),
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 12),
@@ -249,7 +249,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       _cargando ? null : () => _conProveedor(ZurdoService.instance.signInWithX),
                 ),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'Si entras con Google o X por primera vez, después eliges tu nombre y tu @usuario.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: ZColors.gris),
@@ -279,7 +279,7 @@ class _BotonProveedor extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(vertical: 14),
           foregroundColor: ZColors.tinta,
-          side: const BorderSide(color: ZColors.linea, width: 1.5),
+          side: BorderSide(color: ZColors.linea, width: 1.5),
         ),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Text(letra, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),

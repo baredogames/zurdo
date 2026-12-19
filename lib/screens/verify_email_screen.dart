@@ -101,7 +101,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> with WidgetsBindi
               const SizedBox(height: 8),
               const TricolorBar(),
               const SizedBox(height: 24),
-              const Icon(Icons.mark_email_unread_outlined, size: 56, color: ZColors.morado),
+              Icon(Icons.mark_email_unread_outlined, size: 56, color: ZColors.morado),
               const SizedBox(height: 16),
               Text.rich(
                 TextSpan(children: [
@@ -116,7 +116,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> with WidgetsBindi
               ),
               if (_mensaje != null) ...[
                 const SizedBox(height: 16),
-                Text(_mensaje!, textAlign: TextAlign.center, style: const TextStyle(color: ZColors.morado)),
+                Text(_mensaje!, textAlign: TextAlign.center, style: TextStyle(color: ZColors.morado)),
               ],
               const SizedBox(height: 24),
               FilledButton(
@@ -130,7 +130,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> with WidgetsBindi
               ),
               TextButton(
                 onPressed: _service.signOut,
-                child: const Text('Usar otra cuenta', style: TextStyle(color: ZColors.gris)),
+                child: Text('Usar otra cuenta', style: TextStyle(color: ZColors.gris)),
               ),
             ]),
           ),

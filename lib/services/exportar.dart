@@ -66,6 +66,29 @@ Future<void> guardarFotos(BuildContext context, List<String> urls, {required Pos
   }
 }
 
+/// Guarda en el móvil (galería, álbum «Zurdo») o descarga en el navegador el vídeo de la publicación.
+Future<void> guardarVideo(BuildContext context, String url, {required Post post}) async {
+  final m = ScaffoldMessenger.maybeOf(context);
+  _aviso(m, 'Guardando vídeo…');
+  try {
+    final r = await http.get(Uri.parse(url));
+    if (r.statusCode != 200) throw 'No se pudo descargar el vídeo (${r.statusCode})';
+    final mime = (r.headers['content-type'] ?? 'video/mp4').split(';').first.trim();
+    final ext = switch (mime) {
+      'video/quicktime' => 'mov',
+      'video/webm' => 'webm',
+      'video/3gpp' => '3gp',
+      'video/x-matroska' => 'mkv',
+      _ => 'mp4',
+    };
+    final base = 'zurdo_${post.authorHandle}_${post.createdAt.millisecondsSinceEpoch}';
+    await plataforma.guardarVideo(r.bodyBytes, '$base.$ext', mime.startsWith('video/') ? mime : 'video/mp4');
+    _aviso(m, 'Vídeo guardado');
+  } catch (e) {
+    _aviso(m, 'No se pudo guardar: $e');
+  }
+}
+
 /// Texto que acompaña a la publicación al compartirla en otras redes.
 String textoParaCompartir(Post post) {
   final original = post.isPlainRepost ? post.quote! : null;

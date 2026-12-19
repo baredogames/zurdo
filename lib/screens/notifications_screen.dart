@@ -57,7 +57,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             final list = snap.data!.where((n) => !blocked.contains(n.fromId)).toList();
             if (list.isEmpty) {
-              return const Center(
+              return Center(
                 child: Padding(
                   padding: EdgeInsets.all(32),
                   child: Text(
@@ -80,7 +80,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   return ListTile(
                     tileColor: n.read ? null : ZColors.crema.withValues(alpha: 0.7),
                     onTap: () => _open(n),
-                    leading: const CircleAvatar(
+                    leading: CircleAvatar(
                       backgroundColor: ZColors.crema,
                       child: VerifiedBadge(size: 26),
                     ),

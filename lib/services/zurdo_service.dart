@@ -706,6 +706,21 @@ class ZurdoService {
 
   static final _urlRe = RegExp(r'https?://[^\s]+', caseSensitive: false);
 
+  Future<int>? _totalUsuarios;
+
+  /// Cuántas personas hay registradas en Zurdo. Consulta de conteo de Firestore:
+  /// no descarga los perfiles. Se pide una vez por sesión.
+  Future<int> totalUsers() => _totalUsuarios ??= _contarUsuarios();
+
+  Future<int> _contarUsuarios() async {
+    try {
+      return (await _users.count().get()).count ?? 0;
+    } catch (_) {
+      _totalUsuarios = null; // Se vuelve a intentar la próxima vez.
+      return 0;
+    }
+  }
+
   /// Devuelve el enlace limpio o lanza un error si no es válido.
   static String? normalizeLink(String? raw) {
     var l = raw?.trim() ?? '';

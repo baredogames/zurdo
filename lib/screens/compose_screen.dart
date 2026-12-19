@@ -41,6 +41,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
       _text.text = c.texto;
       _link = c.enlace;
       if (c.imagenes.isNotEmpty) _cargarCompartidas(c.imagenes);
+      if (c.video case final v?) WidgetsBinding.instance.addPostFrameCallback((_) => _ponerVideo(v));
     }
   }
 
@@ -94,9 +95,14 @@ class _ComposeScreenState extends State<ComposeScreen> {
   }
 
   Future<void> _addVideo() async {
-    final m = ScaffoldMessenger.of(context);
     final file = await _service.pickVideo();
-    if (file == null) return;
+    if (file != null) await _ponerVideo(file);
+  }
+
+  /// Comprueba tamaño y duración y muestra el vídeo (elegido o compartido).
+  Future<void> _ponerVideo(XFile file) async {
+    if (!mounted) return;
+    final m = ScaffoldMessenger.of(context);
     if (await file.length() > ZurdoService.maxVideoBytes) {
       m.showSnackBar(const SnackBar(
           content: Text('El vídeo es demasiado grande (máx. ${ZurdoService.maxVideoMb} MB)')));
@@ -237,7 +243,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
         leadingWidth: 100,
         leading: TextButton(
           onPressed: _enviando ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancelar', style: TextStyle(color: ZColors.tinta, fontSize: 16)),
+          child: Text('Cancelar', style: TextStyle(color: ZColors.tinta, fontSize: 16)),
         ),
         actions: [
           Padding(
@@ -315,7 +321,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                   ),
                 ]),
                 if (_enviando)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text('Subiendo el vídeo… puede tardar un poco',
                         style: TextStyle(color: ZColors.gris)),
@@ -339,17 +345,17 @@ class _ComposeScreenState extends State<ComposeScreen> {
               IconButton(
                 tooltip: 'Añadir fotos',
                 onPressed: canAddPhoto ? _addPhotos : null,
-                icon: const Icon(Icons.image_outlined, color: ZColors.morado),
+                icon: Icon(Icons.image_outlined, color: ZColors.morado),
               ),
               IconButton(
                 tooltip: 'Añadir vídeo (máx. 1 minuto y ${ZurdoService.maxVideoMb} MB)',
                 onPressed: canAddVideo ? _addVideo : null,
-                icon: const Icon(Icons.videocam_outlined, color: ZColors.morado),
+                icon: Icon(Icons.videocam_outlined, color: ZColors.morado),
               ),
               IconButton(
                 tooltip: 'Añadir enlace',
                 onPressed: _enviando ? null : _editLink,
-                icon: const Icon(Icons.link, color: ZColors.morado),
+                icon: Icon(Icons.link, color: ZColors.morado),
               ),
               const Spacer(),
               Text('$remaining', style: TextStyle(color: color, fontWeight: FontWeight.w600)),

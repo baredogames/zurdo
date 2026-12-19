@@ -29,7 +29,7 @@ class LinkSource {
     if (any(['spotify.com'])) return const LinkSource('Spotify', Icons.graphic_eq, Color(0xFF1DB954));
     // Mastodon y otras redes del fediverso suelen tener rutas tipo /@usuario
     if (uri.path.startsWith('/@')) return const LinkSource('Mastodon', Icons.forum, Color(0xFF6364FF));
-    return LinkSource(h, Icons.link, ZColors.morado);
+    return LinkSource(h, Icons.link, ZColors.moradoMarca);
   }
 }
 
@@ -153,10 +153,10 @@ class LinkCard extends StatelessWidget {
   }
 
   Widget _frame({required Widget child}) => Material(
-        color: Colors.white,
+        color: ZColors.fondo,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: ZColors.linea),
+          side: BorderSide(color: ZColors.linea),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(onTap: onTap, child: child),
@@ -229,7 +229,7 @@ class LinkCard extends StatelessWidget {
                   ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: ZColors.gris, fontSize: 13),
+                  style: TextStyle(color: ZColors.gris, fontSize: 13),
                 ),
               ]),
             ),
@@ -264,13 +264,13 @@ class LinkCard extends StatelessWidget {
               Text(shown,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: ZColors.gris, fontSize: 13)),
+                  style: TextStyle(color: ZColors.gris, fontSize: 13)),
             ]),
           ),
           if (onRemove != null)
             IconButton(onPressed: onRemove, icon: const Icon(Icons.close), tooltip: 'Quitar enlace')
           else
-            const Icon(Icons.open_in_new, size: 18, color: ZColors.gris),
+            Icon(Icons.open_in_new, size: 18, color: ZColors.gris),
         ]),
       ),
     );

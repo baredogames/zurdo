@@ -108,7 +108,7 @@ class _PeopleListState extends State<_PeopleList> with AutomaticKeepAliveClientM
       return Padding(
         padding: const EdgeInsets.all(24),
         child: Column(children: [
-          const Text('No se ha podido cargar la lista.', style: TextStyle(color: ZColors.gris)),
+          Text('No se ha podido cargar la lista.', style: TextStyle(color: ZColors.gris)),
           TextButton(onPressed: _reintentar, child: const Text('Reintentar')),
         ]),
       );
@@ -138,7 +138,7 @@ class _PeopleListState extends State<_PeopleList> with AutomaticKeepAliveClientM
                   padding: const EdgeInsets.all(32),
                   children: [
                     Text(widget.emptyText,
-                        textAlign: TextAlign.center, style: const TextStyle(color: ZColors.gris)),
+                        textAlign: TextAlign.center, style: TextStyle(color: ZColors.gris)),
                   ],
                 )
               : ListView.separated(

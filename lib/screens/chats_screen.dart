@@ -53,7 +53,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(32),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Text(
+                    Text(
                       'Aquí verás tus mensajes privados.\nPuedes escribir a quien sigues y te sigue.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: ZColors.gris),
@@ -119,7 +119,7 @@ class _ChatTileState extends State<_ChatTile> {
             if (handle.isNotEmpty)
               Flexible(
                 child: Text(' @$handle',
-                    overflow: TextOverflow.ellipsis, style: const TextStyle(color: ZColors.gris)),
+                    overflow: TextOverflow.ellipsis, style: TextStyle(color: ZColors.gris)),
               ),
           ]),
           subtitle: Text(
@@ -169,7 +169,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             final ids = snap.data!.where((id) => !blocked.contains(id)).toList();
             if (ids.isEmpty) {
-              return const Center(
+              return Center(
                 child: Padding(
                   padding: EdgeInsets.all(32),
                   child: Text(

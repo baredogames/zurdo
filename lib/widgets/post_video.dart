@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../models/post.dart';
+import '../services/exportar.dart';
 import '../theme.dart';
 
 /// Reproductor de vídeo con controles sencillos: tocar para reproducir o pausar,
@@ -162,8 +164,11 @@ class _BotonPlay extends StatelessWidget {
 
 /// Vídeo a pantalla completa.
 class VideoViewer extends StatelessWidget {
-  const VideoViewer({super.key, required this.url});
+  const VideoViewer({super.key, required this.url, this.post});
   final String url;
+
+  /// Si se indica, se muestra el botón para guardar el vídeo.
+  final Post? post;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -172,6 +177,14 @@ class VideoViewer extends StatelessWidget {
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
           surfaceTintColor: Colors.transparent,
+          actions: [
+            if (post case final p?)
+              IconButton(
+                tooltip: 'Guardar vídeo',
+                icon: const Icon(Icons.download),
+                onPressed: () => guardarVideo(context, url, post: p),
+              ),
+          ],
         ),
         body: SafeArea(child: VideoBox(url: url, autoplay: true, fullscreen: true)),
       );
@@ -179,8 +192,9 @@ class VideoViewer extends StatelessWidget {
 
 /// Vídeo dentro de una publicación, con botón para verlo a pantalla completa.
 class PostVideo extends StatelessWidget {
-  const PostVideo({super.key, required this.url});
+  const PostVideo({super.key, required this.url, this.post});
   final String url;
+  final Post? post;
 
   @override
   Widget build(BuildContext context) => Stack(children: [
@@ -195,7 +209,7 @@ class PostVideo extends StatelessWidget {
             iconSize: 20,
             color: Colors.white,
             onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(fullscreenDialog: true, builder: (_) => VideoViewer(url: url))),
+                MaterialPageRoute(fullscreenDialog: true, builder: (_) => VideoViewer(url: url, post: post))),
             icon: const Icon(Icons.fullscreen),
           ),
         ),
