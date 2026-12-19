@@ -41,6 +41,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
       _text.text = c.texto;
       _link = c.enlace;
       if (c.imagenes.isNotEmpty) _cargarCompartidas(c.imagenes);
+      if (c.video case final v?) WidgetsBinding.instance.addPostFrameCallback((_) => _ponerVideo(v));
     }
   }
 
@@ -94,9 +95,14 @@ class _ComposeScreenState extends State<ComposeScreen> {
   }
 
   Future<void> _addVideo() async {
-    final m = ScaffoldMessenger.of(context);
     final file = await _service.pickVideo();
-    if (file == null) return;
+    if (file != null) await _ponerVideo(file);
+  }
+
+  /// Comprueba tamaño y duración y muestra el vídeo (elegido o compartido).
+  Future<void> _ponerVideo(XFile file) async {
+    if (!mounted) return;
+    final m = ScaffoldMessenger.of(context);
     if (await file.length() > ZurdoService.maxVideoBytes) {
       m.showSnackBar(const SnackBar(
           content: Text('El vídeo es demasiado grande (máx. ${ZurdoService.maxVideoMb} MB)')));

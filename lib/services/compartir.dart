@@ -7,13 +7,16 @@ import 'zurdo_service.dart';
 /// Lo que otra app (X, WhatsApp, el navegador…) ha compartido con Zurdo desde el
 /// menú «Compartir» del sistema. Se abre en el editor de nueva publicación.
 class Compartido {
-  const Compartido({this.texto = '', this.enlace, this.imagenes = const []});
+  const Compartido({this.texto = '', this.enlace, this.imagenes = const [], this.video});
 
   final String texto;
   final String? enlace;
   final List<XFile> imagenes;
 
-  bool get vacio => texto.isEmpty && enlace == null && imagenes.isEmpty;
+  /// Solo si no llegan fotos: una publicación lleva fotos o un vídeo.
+  final XFile? video;
+
+  bool get vacio => texto.isEmpty && enlace == null && imagenes.isEmpty && video == null;
 
   /// Ordena lo recibido: el primer enlace va a la tarjeta de enlace y sale del
   /// texto; el título solo se usa si no llega nada más (suele ser el de la página).
@@ -22,6 +25,7 @@ class Compartido {
     String? texto,
     String? url,
     List<XFile> imagenes = const [],
+    XFile? video,
   }) {
     var t = (texto ?? '').trim();
     var u = (url ?? '').trim();
@@ -39,6 +43,7 @@ class Compartido {
       texto: t,
       enlace: enlace,
       imagenes: imagenes.take(ZurdoService.maxImages).toList(),
+      video: imagenes.isEmpty ? video : null,
     );
   }
 
