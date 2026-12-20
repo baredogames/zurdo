@@ -445,7 +445,10 @@ class PostTile extends StatelessWidget {
                 if (shownText.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
-                    child: Text(shownText, style: const TextStyle(fontSize: 15, height: 1.35)),
+                    // En el feed, los posts largos salen recortados con «Mostrar más».
+                    child: openOnTap
+                        ? _TextoRecortable(texto: shownText)
+                        : Text(shownText, style: const TextStyle(fontSize: 15, height: 1.35)),
                   ),
                 if (post.imageUrls.isNotEmpty)
                   Padding(
@@ -843,5 +846,56 @@ class _BotonGuardar extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+/// Texto de una publicación en el feed: si es largo, sale recortado con «Mostrar más».
+class _TextoRecortable extends StatefulWidget {
+  const _TextoRecortable({required this.texto});
+  final String texto;
+
+  static const _maxCaracteres = 320;
+  static const _maxLineas = 8;
+
+  @override
+  State<_TextoRecortable> createState() => _TextoRecortableState();
+}
+
+class _TextoRecortableState extends State<_TextoRecortable> {
+  bool _entero = false;
+
+  /// Corta por caracteres o por líneas, en el último espacio, sin partir palabras.
+  String? get _recorte {
+    final t = widget.texto;
+    var corte = t.length > _TextoRecortable._maxCaracteres ? _TextoRecortable._maxCaracteres : t.length;
+    var lineas = 0;
+    for (var i = 0; i < corte; i++) {
+      if (t.codeUnitAt(i) == 10 && ++lineas >= _TextoRecortable._maxLineas) {
+        corte = i;
+        break;
+      }
+    }
+    if (corte >= t.length) return null;
+    final espacio = t.lastIndexOf(RegExp(r'\s'), corte);
+    if (espacio > corte * 0.6) corte = espacio;
+    return '${t.substring(0, corte).trimRight()}…';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const estilo = TextStyle(fontSize: 15, height: 1.35);
+    final recorte = _entero ? null : _recorte;
+    if (recorte == null) return Text(widget.texto, style: estilo);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(recorte, style: estilo),
+      InkWell(
+        onTap: () => setState(() => _entero = true),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text('Mostrar más',
+              style: TextStyle(fontSize: 15, color: ZColors.morado, fontWeight: FontWeight.w600)),
+        ),
+      ),
+    ]);
   }
 }

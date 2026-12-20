@@ -35,6 +35,12 @@ class ZurdoService {
   static final instance = ZurdoService._();
 
   static const maxChars = 280;
+
+  /// Tope técnico para @zurdo (cuentas oficiales) y cuentas con admin: true.
+  static const maxCharsSinLimite = 5000;
+
+  /// Lo que más se puede publicar en un post. Comentarios y respuestas siguen en [maxChars].
+  int get maxCharsPublicar => sinLimiteDeCaracteres.value ? maxCharsSinLimite : maxChars;
   static const maxImages = 4;
   static const maxImageBytes = 5 * 1024 * 1024;
 
@@ -248,6 +254,11 @@ class ZurdoService {
   final blocked = ValueNotifier<Set<String>>({});
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _blockedSub;
 
+  /// La cuenta oficial (@zurdo) y las que tienen admin: true (puesto a mano en
+  /// la consola) publican sin el límite de caracteres, hasta [maxCharsSinLimite].
+  final sinLimiteDeCaracteres = ValueNotifier<bool>(false);
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _perfilSub;
+
   /// Publicaciones que he guardado (marcadores). Privado: solo yo lo leo.
   final guardados = ValueNotifier<Set<String>>({});
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _guardadosSub;
@@ -259,6 +270,11 @@ class ZurdoService {
     _blockedSub?.cancel();
     _blockedSub = _users.doc(uid).collection('blocked').snapshots().listen(
         (s) => blocked.value = s.docs.map((d) => d.id).toSet());
+    _perfilSub?.cancel();
+    _perfilSub = _users.doc(uid).snapshots().listen((d) {
+      final u = d.data();
+      sinLimiteDeCaracteres.value = u?['admin'] == true || u?['official'] == true;
+    }, onError: (_) {});
     _guardadosSub?.cancel();
     _guardadosSub = _guardadosRef.snapshots().listen(
         (s) => guardados.value = s.docs.map((d) => d.id).toSet(),
@@ -281,8 +297,14 @@ class ZurdoService {
     _guardadosSub?.cancel();
     _guardadosSub = null;
     guardados.value = {};
+    _perfilSub?.cancel();
+    _perfilSub = null;
+    sinLimiteDeCaracteres.value = false;
     officialIds.value = const [];
   }
+
+  /// Corta un texto largo (p. ej. un post de @zurdo citado) para que quepa en [max].
+  static String _recortar(String t, int max) => t.length <= max ? t : '${t.substring(0, max - 1)}…';
 
   // ---------- Guardados (marcadores) ----------
 
@@ -803,7 +825,7 @@ class ZurdoService {
     if (t.isEmpty && images.isEmpty && video == null && l == null && quote == null) {
       throw ZurdoException('La publicación está vacía');
     }
-    if (t.length > maxChars) throw ZurdoException('Máximo $maxChars caracteres');
+    if (t.length > maxCharsPublicar) throw ZurdoException('Máximo $maxCharsPublicar caracteres');
     if (images.length > maxImages) throw ZurdoException('Máximo $maxImages fotos');
     if (video != null && images.isNotEmpty) throw ZurdoException('Pon fotos o un vídeo, no las dos cosas');
     if (credit.length > 80) throw ZurdoException('El autor original es demasiado largo');
@@ -862,7 +884,8 @@ class ZurdoService {
         authorId: post.authorId,
         authorName: post.authorName,
         authorHandle: post.authorHandle,
-        text: post.text.isNotEmpty ? post.text : (post.link ?? (post.videoUrl != null ? '🎥 Vídeo' : '')),
+        text: _recortar(
+            post.text.isNotEmpty ? post.text : (post.link ?? (post.videoUrl != null ? '🎥 Vídeo' : '')), 500),
         imageUrl: post.imageUrls.isEmpty ? null : post.imageUrls.first,
       );
     }
