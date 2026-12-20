@@ -93,6 +93,14 @@ service cloud.firestore {
       match /blocked/{otherId} {
         allow read, write: if signedIn() && request.auth.uid == userId;
       }
+      // Guardados (marcadores): privados. Solo el dueño los lee y escribe;
+      // nadie más puede saber quién guarda qué.
+      match /guardados/{postId} {
+        allow read, delete: if signedIn() && request.auth.uid == userId;
+        allow create, update: if signedIn() && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['fecha'])
+          && request.resource.data.fecha == request.time;
+      }
       // Avisos: cualquiera puede dejarte uno firmado con su uid; solo tú los lees.
       match /notifications/{notificationId} {
         allow read, delete: if signedIn() && request.auth.uid == userId;

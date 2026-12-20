@@ -8,6 +8,7 @@ import '../widgets/post_tile.dart';
 import '../widgets/zurdo_logo.dart';
 import 'chat_screen.dart';
 import 'follows_screen.dart';
+import 'guardados_screen.dart';
 import 'settings_screen.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -173,6 +174,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               compartirPerfil(btn, name: name, handle: handle, esMio: _isMe),
                           icon: const Icon(Icons.share_outlined, color: Colors.white),
                         ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    if (_isMe) ...[
+                      IconButton.filled(
+                        style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                        tooltip: 'Guardados',
+                        onPressed: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const GuardadosScreen())),
+                        icon: const Icon(Icons.bookmark_border, color: Colors.white),
                       ),
                       const SizedBox(width: 4),
                     ],

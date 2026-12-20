@@ -507,6 +507,7 @@ class PostTile extends StatelessWidget {
                       icon: const Icon(Icons.share_outlined, size: 20),
                     ),
                   ),
+                  _BotonGuardar(postId: post.id),
                   const Spacer(),
                   PopupMenuButton<String>(
                     icon: Icon(Icons.more_horiz, color: ZColors.gris),
@@ -804,6 +805,43 @@ class QuoteCard extends StatelessWidget {
           ],
         ]),
       ),
+    );
+  }
+}
+
+/// Marcador: guarda la publicación en «Guardados» (privado) o la quita.
+class _BotonGuardar extends StatelessWidget {
+  const _BotonGuardar({required this.postId});
+  final String postId;
+
+  @override
+  Widget build(BuildContext context) {
+    final service = ZurdoService.instance;
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: service.guardados,
+      builder: (context, guardados, _) {
+        final guardado = guardados.contains(postId);
+        return IconButton(
+          tooltip: guardado ? 'Quitar de Guardados' : 'Guardar',
+          visualDensity: VisualDensity.compact,
+          color: guardado ? ZColors.morado : ZColors.gris,
+          onPressed: () async {
+            final m = ScaffoldMessenger.maybeOf(context);
+            try {
+              final ahora = await service.alternarGuardado(postId);
+              m
+                ?..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(
+                  duration: const Duration(seconds: 2),
+                  content: Text(ahora ? 'Guardado en Guardados' : 'Quitado de Guardados'),
+                ));
+            } catch (_) {
+              m?.showSnackBar(const SnackBar(content: Text('No se pudo guardar. Inténtalo de nuevo')));
+            }
+          },
+          icon: Icon(guardado ? Icons.bookmark : Icons.bookmark_border, size: 21),
+        );
+      },
     );
   }
 }

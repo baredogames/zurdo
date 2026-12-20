@@ -248,6 +248,10 @@ class ZurdoService {
   final blocked = ValueNotifier<Set<String>>({});
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _blockedSub;
 
+  /// Publicaciones que he guardado (marcadores). Privado: solo yo lo leo.
+  final guardados = ValueNotifier<Set<String>>({});
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _guardadosSub;
+
   /// Cuentas oficiales de Zurdo (users con official: true, puesto a mano en la consola).
   final officialIds = ValueNotifier<List<String>>(const []);
 
@@ -255,6 +259,10 @@ class ZurdoService {
     _blockedSub?.cancel();
     _blockedSub = _users.doc(uid).collection('blocked').snapshots().listen(
         (s) => blocked.value = s.docs.map((d) => d.id).toSet());
+    _guardadosSub?.cancel();
+    _guardadosSub = _guardadosRef.snapshots().listen(
+        (s) => guardados.value = s.docs.map((d) => d.id).toSet(),
+        onError: (_) {});
     _refreshOfficialIds();
   }
 
@@ -270,8 +278,53 @@ class ZurdoService {
     _blockedSub?.cancel();
     _blockedSub = null;
     blocked.value = {};
+    _guardadosSub?.cancel();
+    _guardadosSub = null;
+    guardados.value = {};
     officialIds.value = const [];
   }
+
+  // ---------- Guardados (marcadores) ----------
+
+  CollectionReference<Map<String, dynamic>> get _guardadosRef => _users.doc(uid).collection('guardados');
+
+  /// Guarda o quita una publicación de mis Guardados. Devuelve si queda guardada.
+  Future<bool> alternarGuardado(String postId) async {
+    final guardar = !guardados.value.contains(postId);
+    // Se ve al momento; si falla, se deshace.
+    final antes = guardados.value;
+    guardados.value = guardar ? {...antes, postId} : ({...antes}..remove(postId));
+    try {
+      if (guardar) {
+        await _guardadosRef.doc(postId).set({'fecha': FieldValue.serverTimestamp()});
+      } else {
+        await _guardadosRef.doc(postId).delete();
+      }
+    } catch (_) {
+      guardados.value = antes;
+      rethrow;
+    }
+    return guardar;
+  }
+
+  /// Mis publicaciones guardadas, de la guardada más recientemente a la más antigua.
+  /// Las que se han borrado no salen (y se quitan de Guardados).
+  Stream<List<Post>> postsGuardados() => _guardadosRef
+          .orderBy('fecha', descending: true)
+          .limit(200)
+          .snapshots()
+          .asyncMap((s) async {
+        final docs = await Future.wait(s.docs.map((g) => _posts.doc(g.id).get()));
+        final posts = <Post>[];
+        for (var i = 0; i < docs.length; i++) {
+          if (docs[i].exists) {
+            posts.add(Post.fromDoc(docs[i]));
+          } else {
+            unawaited(s.docs[i].reference.delete().catchError((_) {}));
+          }
+        }
+        return posts;
+      });
 
   Future<List<String>> _loadOfficialIds() async {
     final q = await _users.where('official', isEqualTo: true).limit(10).get();
@@ -362,7 +415,7 @@ class ZurdoService {
       await _verificationRequests.doc(myId).delete();
     } catch (_) {}
 
-    for (final sub in ['following', 'followers', 'blocked', 'notifications']) {
+    for (final sub in ['following', 'followers', 'blocked', 'notifications', 'guardados']) {
       final docs = await myRef.collection(sub).get();
       await _deleteAll(docs.docs.map((d) => d.reference));
     }
