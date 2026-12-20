@@ -23,6 +23,9 @@ class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
   late final _unread = ZurdoService.instance.unreadCount();
 
+  /// Tocar otra vez «Inicio» sube el timeline y enseña lo nuevo.
+  final _volverArriba = AvisoVolverArriba();
+
   @override
   void initState() {
     super.initState();
@@ -68,6 +71,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _volverArriba.dispose();
     compartidoPendiente.removeListener(_abrirCompartido);
     ZurdoService.instance.endSession();
     super.dispose();
@@ -76,7 +80,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      const _FeedPage(),
+      _FeedPage(volverArriba: _volverArriba),
       const SearchScreen(),
       NotificationsScreen(visible: _tab == 2),
       ProfileScreen(userId: ZurdoService.instance.uid),
@@ -97,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) {
+          if (i == 0 && _tab == 0) _volverArriba.avisar();
           setState(() => _tab = i);
           if (i == 2) ZurdoService.instance.markAllRead();
         },
@@ -132,7 +137,8 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _FeedPage extends StatefulWidget {
-  const _FeedPage();
+  const _FeedPage({required this.volverArriba});
+  final AvisoVolverArriba volverArriba;
 
   @override
   State<_FeedPage> createState() => _FeedPageState();
@@ -190,6 +196,7 @@ class _FeedPageState extends State<_FeedPage> {
           PostList(
             stream: _feed,
             pinned: _pinned,
+            volverArriba: widget.volverArriba,
             emptyText: 'Todavía no hay publicaciones. ¡Estrena Zurdo!',
           ),
           // «Siguiendo» siempre incluye a las cuentas oficiales: nadie empieza con el inicio vacío.
@@ -200,7 +207,7 @@ class _FeedPageState extends State<_FeedPage> {
               builder: (context, snap) {
                 if (!snap.hasData) return const Center(child: CircularProgressIndicator());
                 final ids = {...official, ...snap.data!}.toList();
-                return _FollowingList(ids: ids);
+                return _FollowingList(ids: ids, volverArriba: widget.volverArriba);
               },
             ),
           ),
@@ -212,8 +219,9 @@ class _FeedPageState extends State<_FeedPage> {
 
 /// Recrea la consulta solo cuando cambia la lista de seguidos.
 class _FollowingList extends StatefulWidget {
-  const _FollowingList({required this.ids});
+  const _FollowingList({required this.ids, required this.volverArriba});
   final List<String> ids;
+  final AvisoVolverArriba volverArriba;
 
   @override
   State<_FollowingList> createState() => _FollowingListState();
@@ -233,6 +241,7 @@ class _FollowingListState extends State<_FollowingList> {
   @override
   Widget build(BuildContext context) => PostList(
         stream: _stream,
+        volverArriba: widget.volverArriba,
         emptyText: 'Aún no sigues a nadie. Toca el avatar de alguien para ver su perfil y seguirle.',
       );
 }
