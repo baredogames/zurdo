@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -146,42 +148,194 @@ String timeAgo(DateTime t) {
   return '${t.day}/${t.month}/${t.year}';
 }
 
+/// Aviso para que las listas de publicaciones vuelvan arriba (al tocar otra vez «Inicio»).
+class AvisoVolverArriba extends ChangeNotifier {
+  void avisar() => notifyListeners();
+}
+
 /// Lista de publicaciones a partir de un stream.
-class PostList extends StatelessWidget {
-  const PostList({super.key, required this.stream, required this.emptyText, this.pinned});
+///
+/// Mientras se lee más abajo, las publicaciones nuevas no empujan la lista: esperan
+/// y aparece «↑ Nuevas publicaciones». Al bajar más de una pantalla aparece «↑».
+class PostList extends StatefulWidget {
+  const PostList(
+      {super.key, required this.stream, required this.emptyText, this.pinned, this.volverArriba});
   final Stream<List<Post>> stream;
   final String emptyText;
 
   /// Publicación fijada que va arriba del todo (cuenta oficial).
   final Stream<Post?>? pinned;
 
+  /// Si avisa, la lista sube animada y muestra las publicaciones en espera.
+  final AvisoVolverArriba? volverArriba;
+
+  @override
+  State<PostList> createState() => _PostListState();
+}
+
+class _PostListState extends State<PostList> {
+  final _scroll = ScrollController();
+  StreamSubscription<List<Post>>? _sub;
+  Object? _error;
+
+  /// Lo que se ve y lo último que llegó del servidor (incluye las nuevas en espera).
+  List<Post>? _visibles;
+  List<Post> _ultimas = const [];
+  int _nuevas = 0;
+  bool _verSubir = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _escuchar();
+    _scroll.addListener(_alDesplazar);
+    widget.volverArriba?.addListener(_subir);
+  }
+
+  @override
+  void didUpdateWidget(covariant PostList old) {
+    super.didUpdateWidget(old);
+    if (old.stream != widget.stream) {
+      _visibles = null;
+      _nuevas = 0;
+      _escuchar();
+    }
+    if (old.volverArriba != widget.volverArriba) {
+      old.volverArriba?.removeListener(_subir);
+      widget.volverArriba?.addListener(_subir);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.volverArriba?.removeListener(_subir);
+    _sub?.cancel();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _escuchar() {
+    _sub?.cancel();
+    _sub = widget.stream.listen(_llegan, onError: (Object e) {
+      if (mounted) setState(() => _error = e);
+    });
+  }
+
+  bool get _arriba => !_scroll.hasClients || _scroll.offset < 80;
+
+  void _llegan(List<Post> posts) {
+    if (!mounted) return;
+    _ultimas = posts;
+    final vis = _visibles;
+    if (vis == null || _arriba) {
+      setState(() {
+        _error = null;
+        _visibles = posts;
+        _nuevas = 0;
+      });
+      return;
+    }
+    // Más abajo: las nuevas (de otras personas) esperan; el resto se actualiza
+    // (likes, borradas…) sin mover la lista.
+    final vistas = {for (final p in vis) p.id};
+    final reciente = vis.isEmpty ? null : vis.first.createdAt;
+    final uid = ZurdoService.instance.uid;
+    final nuevas = {
+      for (final p in posts)
+        if (!vistas.contains(p.id) && p.authorId != uid && (reciente == null || p.createdAt.isAfter(reciente)))
+          p.id
+    };
+    setState(() {
+      _error = null;
+      _visibles = posts.where((p) => !nuevas.contains(p.id)).toList();
+      _nuevas = nuevas.length;
+    });
+  }
+
+  void _mostrarNuevas() {
+    if (_nuevas == 0) return;
+    setState(() {
+      _visibles = _ultimas;
+      _nuevas = 0;
+    });
+  }
+
+  void _alDesplazar() {
+    final pos = _scroll.position;
+    final ver = pos.pixels > pos.viewportDimension;
+    if (ver != _verSubir) setState(() => _verSubir = ver);
+    if (_arriba) _mostrarNuevas();
+  }
+
+  /// Sube animado y enseña lo nuevo.
+  Future<void> _subir() async {
+    _mostrarNuevas();
+    if (!_scroll.hasClients || _scroll.offset == 0) return;
+    await _scroll.animateTo(0, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+  }
+
+  /// La lista ya está en directo (Firestore): refrescar es enseñar las que esperan.
+  Future<void> _refrescar() async {
+    _mostrarNuevas();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
+
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Post>>(
-      stream: stream,
-      builder: (context, snap) {
-        if (snap.hasError) {
-          return Center(
-              child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text('Error al cargar: ${snap.error}', textAlign: TextAlign.center)));
-        }
-        if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-        return ValueListenableBuilder<Set<String>>(
-          valueListenable: ZurdoService.instance.blocked,
-          builder: (context, blocked, _) {
-            final all = snap.data!.where((p) => !blocked.contains(p.authorId)).toList();
-            final pinnedStream = pinned;
-            if (pinnedStream == null) return _list(all, null);
-            return StreamBuilder<Post?>(
-              stream: pinnedStream,
-              builder: (context, ps) => _list(all, ps.data),
-            );
-          },
+    if (_error != null && _visibles == null) {
+      return Center(
+          child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('Error al cargar: $_error', textAlign: TextAlign.center)));
+    }
+    if (_visibles == null) return const Center(child: CircularProgressIndicator());
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: ZurdoService.instance.blocked,
+      builder: (context, blocked, _) {
+        final all = _visibles!.where((p) => !blocked.contains(p.authorId)).toList();
+        final pinnedStream = widget.pinned;
+        if (pinnedStream == null) return _conBotones(all, null);
+        return StreamBuilder<Post?>(
+          stream: pinnedStream,
+          builder: (context, ps) => _conBotones(all, ps.data),
         );
       },
     );
   }
+
+  Widget _conBotones(List<Post> all, Post? pin) => Stack(children: [
+        Positioned.fill(child: _list(all, pin)),
+        if (_nuevas > 0)
+          Positioned(
+            top: 12,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  elevation: 3,
+                ),
+                onPressed: _subir,
+                child: const Text('↑ Nuevas publicaciones', style: TextStyle(fontSize: 14)),
+              ),
+            ),
+          ),
+        if (_verSubir)
+          Positioned(
+            left: 16,
+            bottom: 16 + MediaQuery.paddingOf(context).bottom,
+            child: FloatingActionButton.small(
+              heroTag: null,
+              tooltip: 'Volver arriba',
+              backgroundColor: ZColors.fondo,
+              foregroundColor: ZColors.tinta,
+              onPressed: _subir,
+              child: const Text('↑', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            ),
+          ),
+      ]);
 
   Widget _list(List<Post> all, Post? pin) {
     final posts = pin == null ? all : [pin, ...all.where((p) => p.id != pin.id)];
@@ -189,13 +343,19 @@ class PostList extends StatelessWidget {
       return Center(
           child: Padding(
               padding: const EdgeInsets.all(32),
-              child: Text(emptyText, textAlign: TextAlign.center, style: TextStyle(color: ZColors.gris))));
+              child: Text(widget.emptyText, textAlign: TextAlign.center, style: TextStyle(color: ZColors.gris))));
     }
-    return ListView.separated(
-      padding: const EdgeInsets.only(bottom: 96),
-      itemCount: posts.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
-      itemBuilder: (_, i) => PostTile(post: posts[i], showPinned: pin != null && i == 0),
+    return RefreshIndicator(
+      color: ZColors.rojo,
+      onRefresh: _refrescar,
+      child: ListView.separated(
+        controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 96),
+        itemCount: posts.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (_, i) => PostTile(post: posts[i], showPinned: pin != null && i == 0),
+      ),
     );
   }
 }
