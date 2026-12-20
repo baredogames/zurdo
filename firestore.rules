@@ -36,6 +36,12 @@ service cloud.firestore {
     function sube(field) {
       return request.resource.data.get(field, 0) == resource.data.get(field, 0) + 1;
     }
+    // @zurdo (cuentas oficiales) y las cuentas con admin: true (puesto a mano en la
+    // consola) publican sin el límite de 280 caracteres, con un tope de 5.000.
+    function sinLimiteDeCaracteres() {
+      let u = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return u.get('admin', false) == true || u.get('official', false) == true;
+    }
     function storageUrl(u) {
       return u is string && u.matches('https://firebasestorage[.]googleapis[.]com/.*');
     }
@@ -54,7 +60,9 @@ service cloud.firestore {
         && !('official' in request.resource.data)
         && !('verified' in request.resource.data)
         && !('verifiedName' in request.resource.data)
-        && !('verifiedAt' in request.resource.data);
+        && !('verifiedAt' in request.resource.data)
+        // admin (publicar sin límite) solo se pone a mano desde la consola.
+        && !('admin' in request.resource.data);
       // El dueño edita nombre/bio/foto/portada y su contador de «siguiendo» (de uno en uno).
       // Los demás solo pueden cambiar el contador de seguidores, y solo a la vez que
       // crean o borran su propio documento en followers/ (es decir, al seguir o dejar de seguir).
@@ -93,6 +101,14 @@ service cloud.firestore {
       match /blocked/{otherId} {
         allow read, write: if signedIn() && request.auth.uid == userId;
       }
+      // Guardados (marcadores): privados. Solo el dueño los lee y escribe;
+      // nadie más puede saber quién guarda qué.
+      match /guardados/{postId} {
+        allow read, delete: if signedIn() && request.auth.uid == userId;
+        allow create, update: if signedIn() && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['fecha'])
+          && request.resource.data.fecha == request.time;
+      }
       // Avisos: cualquiera puede dejarte uno firmado con su uid; solo tú los lees.
       match /notifications/{notificationId} {
         allow read, delete: if signedIn() && request.auth.uid == userId;
@@ -111,7 +127,8 @@ service cloud.firestore {
       allow create: if signedIn() && verificado()
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.text is string
-        && request.resource.data.text.size() <= 280
+        && (request.resource.data.text.size() <= 280
+            || (request.resource.data.text.size() <= 5000 && sinLimiteDeCaracteres()))
         && request.resource.data.likeCount == 0
         && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text',
              'likeCount', 'createdAt', 'imageUrls', 'videoUrl', 'link', 'linkCredit', 'official', 'verified', 'quote'])

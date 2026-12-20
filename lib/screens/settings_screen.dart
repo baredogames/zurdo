@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/acepto_normas.dart' show abrirWeb, kNormasUrl, kPrivacidadUrl;
 import 'profile_screen.dart' show formatearNumero;
+import 'guardados_screen.dart';
 import 'verification_requests_screen.dart';
 import 'verification_screen.dart';
 
@@ -62,6 +63,15 @@ class SettingsScreen extends StatelessWidget {
                   const Divider(height: 1),
                 ]),
         ),
+        ListTile(
+          leading: const Icon(Icons.bookmark_border),
+          title: const Text('Guardados'),
+          subtitle: const Text('Las publicaciones que guardas. Solo tú las ves'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const GuardadosScreen())),
+        ),
+        const Divider(height: 1),
         // Claro / Oscuro / Sistema. Se guarda en este dispositivo.
         ValueListenableBuilder<ThemeMode>(
           valueListenable: temaElegido,

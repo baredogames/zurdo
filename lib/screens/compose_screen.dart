@@ -224,7 +224,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const max = ZurdoService.maxChars;
+    final max = _service.maxCharsPublicar;
     final len = _text.text.trim().length;
     final remaining = max - len;
     final color = remaining < 0
