@@ -343,7 +343,11 @@ export const webhookLivekit = onRequest({ secrets }, async (req, res) => {
 // Cada minuto: cierra los Espacios cuyo anfitrión lleva 5 minutos desconectado
 // y actualiza los oyentes. Funciona aunque no esté configurado el webhook.
 // ---------------------------------------------------------------------------
-export const revisarEspacios = onSchedule({ schedule: 'every 1 minutes', secrets }, async () => {
+// Cloud Scheduler no está disponible en europe-southwest1: esta función (y solo
+// esta) va en europe-west1. Las demás siguen en europe-southwest1.
+export const revisarEspacios = onSchedule(
+  { schedule: 'every 1 minutes', region: 'europe-west1', secrets },
+  async () => {
   const vivos = await espacios.where('estado', '==', 'directo').get();
   const ahora = Date.now();
   for (const doc of vivos.docs) {
@@ -373,4 +377,5 @@ export const revisarEspacios = onSchedule({ schedule: 'every 1 minutes', secrets
       logger.error(`revisarEspacios ${doc.id}`, err);
     }
   }
-});
+  },
+);

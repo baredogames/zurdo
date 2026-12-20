@@ -7,7 +7,7 @@ Los Espacios son salas de audio en directo, al estilo de X Spaces. Funcionan en 
 - Pueden escuchar hasta 50 personas, y pueden levantar la mano para pedir la palabra.
 - No se graba nada.
 
-El audio va por [LiveKit Cloud](https://cloud.livekit.io). Los tokens, la moderación y la limpieza de salas las hacen Cloud Functions en `europe-southwest1` ([functions/index.js](functions/index.js)).
+El audio va por [LiveKit Cloud](https://cloud.livekit.io). Los tokens, la moderación y la limpieza de salas las hacen Cloud Functions en `europe-southwest1` ([functions/index.js](functions/index.js)). La única excepción es `revisarEspacios`, la tarea programada, que va en `europe-west1` porque Cloud Scheduler no está disponible en `europe-southwest1`.
 
 ## Límites del plan gratuito de LiveKit (Build)
 
