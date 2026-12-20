@@ -52,16 +52,41 @@ const NO_DISPONIBLE = 'Los Espacios no están disponibles ahora mismo. Vuelve pr
  * plan, servicio caído…), se avisa con un mensaje amable y el resto de Zurdo sigue igual.
  */
 function errorDeLivekit(e) {
-  logger.warn('LiveKit no disponible', String(e?.message ?? e ?? ''));
+  // "fetch failed" esconde el motivo (DNS, conexión…) en e.cause.
+  const causa = e?.cause ? ` (causa: ${e.cause.code ?? ''} ${e.cause.message ?? e.cause})` : '';
+  logger.warn(`LiveKit no disponible: ${e?.message ?? e ?? ''}${causa}`);
   return new HttpsError('unavailable', NO_DISPONIBLE);
 }
 
 const espacios = db.collection('espacios');
 
-/** Cliente de la API de salas: usa https aunque LIVEKIT_URL sea wss://. */
+// Los secretos se leen con trim() por si al guardarlos se coló un espacio o un salto de línea.
+const apiKey = () => LIVEKIT_API_KEY.value().trim();
+const apiSecret = () => LIVEKIT_API_SECRET.value().trim();
+
+/**
+ * LIVEKIT_URL validada y normalizada a wss://: una sola URL (wss:// o https://) sin ruta. Si el secreto está mal
+ * guardado (por ejemplo, la URL pegada dos veces), se avisa claramente en el log.
+ */
+function urlLivekit() {
+  const bruta = LIVEKIT_URL.value().trim();
+  let u;
+  try {
+    u = new URL(bruta);
+  } catch {
+    u = null;
+  }
+  if (!u || !/^(wss?|https?):$/.test(u.protocol) || (u.pathname !== '/' && u.pathname !== '') || /(wss?|https?):\/\//.test(bruta.slice(6))) {
+    logger.error(`LIVEKIT_URL mal guardada: debe ser una sola URL como wss://tu-proyecto.livekit.cloud (tiene ${bruta.length} caracteres)`);
+    throw new HttpsError('unavailable', NO_DISPONIBLE);
+  }
+  return `${u.protocol.replace(/^http/, 'ws')}//${u.host}`; // siempre wss:// (o ws://)
+}
+
+/** Cliente de la API de salas: usa https:// (o http://) aunque LIVEKIT_URL sea wss:// (o ws://). */
 function salas() {
-  const host = LIVEKIT_URL.value().replace(/^ws/, 'http');
-  return new RoomServiceClient(host, LIVEKIT_API_KEY.value(), LIVEKIT_API_SECRET.value());
+  const host = urlLivekit().replace(/^ws/, 'http');
+  return new RoomServiceClient(host, apiKey(), apiSecret());
 }
 
 function exigirSesion(request) {
@@ -78,9 +103,9 @@ function puedeCrear(u) {
 }
 
 /** Las llamadas a LiveKit sobre alguien que ya no está en la sala fallan: da igual. */
-async function sinError(promesa) {
+async function sinError(accion) {
   try {
-    return await promesa;
+    return await accion();
   } catch (e) {
     logger.debug('LiveKit', e?.message ?? e);
     return null;
@@ -95,7 +120,7 @@ async function terminar(id, motivo) {
     oyentes: 0,
     anfitrionFueraDesde: null,
   });
-  await sinError(salas().deleteRoom(id));
+  await sinError(() => salas().deleteRoom(id));
   logger.info(`Espacio ${id} terminado: ${motivo}`);
 }
 
@@ -184,7 +209,7 @@ export const tokenEspacio = onCall({ secrets }, async (request) => {
   }
 
   const u = (await db.doc(`users/${uid}`).get()).data() ?? {};
-  const at = new AccessToken(LIVEKIT_API_KEY.value(), LIVEKIT_API_SECRET.value(), {
+  const at = new AccessToken(apiKey(), apiSecret(), {
     identity: uid,
     name: u.name ?? '',
     metadata: JSON.stringify({ handle: u.handle ?? '' }),
@@ -200,7 +225,7 @@ export const tokenEspacio = onCall({ secrets }, async (request) => {
     canPublishData: false,
     canUpdateOwnMetadata: false,
   });
-  return { url: LIVEKIT_URL.value(), token: await at.toJwt() };
+  return { url: urlLivekit(), token: await at.toJwt() };
 });
 
 // ---------------------------------------------------------------------------
@@ -224,7 +249,7 @@ export const moderarEspacio = onCall({ secrets }, async (request) => {
 
   if (accion === 'dejarPalabra') {
     await ref.update({ ponentes: FieldValue.arrayRemove(uid) });
-    await sinError(salas().updateParticipant(id, uid, { permission: PERMISO_OYENTE }));
+    await sinError(() => salas().updateParticipant(id, uid, { permission: PERMISO_OYENTE }));
     return { ok: true };
   }
 
@@ -251,21 +276,21 @@ export const moderarEspacio = onCall({ secrets }, async (request) => {
         }
         tx.update(ref, { ponentes: FieldValue.arrayUnion(otro), manos: FieldValue.arrayRemove(otro) });
       });
-      await sinError(salas().updateParticipant(id, otro, { permission: PERMISO_PONENTE }));
+      await sinError(() => salas().updateParticipant(id, otro, { permission: PERMISO_PONENTE }));
       break;
     }
     case 'quitarPalabra':
       await ref.update({ ponentes: FieldValue.arrayRemove(otro) });
-      await sinError(salas().updateParticipant(id, otro, { permission: PERMISO_OYENTE }));
+      await sinError(() => salas().updateParticipant(id, otro, { permission: PERMISO_OYENTE }));
       break;
     case 'bajarMano':
       await ref.update({ manos: FieldValue.arrayRemove(otro) });
       break;
     case 'silenciar': {
-      const p = await sinError(salas().getParticipant(id, otro));
+      const p = await sinError(() => salas().getParticipant(id, otro));
       for (const t of p?.tracks ?? []) {
         if (t.source === TrackSource.MICROPHONE && !t.muted) {
-          await sinError(salas().mutePublishedTrack(id, otro, t.sid, true));
+          await sinError(() => salas().mutePublishedTrack(id, otro, t.sid, true));
         }
       }
       break;
@@ -276,7 +301,7 @@ export const moderarEspacio = onCall({ secrets }, async (request) => {
         ponentes: FieldValue.arrayRemove(otro),
         manos: FieldValue.arrayRemove(otro),
       });
-      await sinError(salas().removeParticipant(id, otro));
+      await sinError(() => salas().removeParticipant(id, otro));
       break;
     default:
       throw new HttpsError('invalid-argument', 'Acción desconocida');
@@ -295,7 +320,7 @@ export const webhookLivekit = onRequest({ secrets }, async (req, res) => {
   }
   let evento;
   try {
-    const receptor = new WebhookReceiver(LIVEKIT_API_KEY.value(), LIVEKIT_API_SECRET.value());
+    const receptor = new WebhookReceiver(apiKey(), apiSecret());
     evento = await receptor.receive(req.rawBody.toString('utf8'), req.get('Authorization'));
   } catch (e) {
     logger.warn('Webhook de LiveKit no válido', e?.message ?? e);
@@ -325,7 +350,7 @@ export const webhookLivekit = onRequest({ secrets }, async (req, res) => {
         anfitrionFueraDesde: evento.event === 'participant_left' ? FieldValue.serverTimestamp() : null,
       });
     } else if (evento.event === 'participant_joined' || evento.event === 'participant_left') {
-      const participantes = (await sinError(salas().listParticipants(id))) ?? [];
+      const participantes = (await sinError(() => salas().listParticipants(id))) ?? [];
       const update = { oyentes: contarOyentes(participantes, e) };
       // Quien se va deja de pedir la palabra.
       if (evento.event === 'participant_left' && evento.participant?.identity) {
