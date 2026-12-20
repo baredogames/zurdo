@@ -19,6 +19,7 @@
   ],
   "hosting": {
     "public": "build/web",
+    "predeploy": ["node tool/comprobar_build_web.js"],
     "ignore": [
       "firebase.json",
       "**/.*",
