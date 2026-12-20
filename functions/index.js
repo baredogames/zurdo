@@ -1,0 +1,376 @@
+// Cloud Functions de Zurdo: Espacios de audio en directo con LiveKit Cloud.
+//
+// Las claves de LiveKit son secretos de Firebase (Secret Manager). Se guardan con
+//   firebase functions:secrets:set LIVEKIT_URL
+//   firebase functions:secrets:set LIVEKIT_API_KEY
+//   firebase functions:secrets:set LIVEKIT_API_SECRET
+// y nunca están en el código ni en GitHub.
+//
+// Todo lo que cambia un Espacio (crearlo, dar o quitar la palabra, silenciar,
+// expulsar, terminarlo) pasa por aquí: las reglas de Firestore solo dejan a los
+// clientes levantar y bajar su propia mano.
+
+import { initializeApp } from 'firebase-admin/app';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { setGlobalOptions } from 'firebase-functions/v2';
+import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { defineSecret } from 'firebase-functions/params';
+import { logger } from 'firebase-functions';
+import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver } from 'livekit-server-sdk';
+
+initializeApp();
+const db = getFirestore();
+
+const LIVEKIT_URL = defineSecret('LIVEKIT_URL');
+const LIVEKIT_API_KEY = defineSecret('LIVEKIT_API_KEY');
+const LIVEKIT_API_SECRET = defineSecret('LIVEKIT_API_SECRET');
+const secrets = [LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET];
+
+setGlobalOptions({ region: 'europe-southwest1', maxInstances: 10 });
+
+// LiveKit Cloud en el plan gratuito (Build): 100 conexiones a la vez para todo el
+// proyecto y 5.000 minutos al mes. Por eso los Espacios son pequeños y se cierran
+// solos si el anfitrión desaparece.
+const MAX_PONENTES = 5; // además del anfitrión
+const MAX_OYENTES = 50;
+const MAX_TITULO = 80;
+const ANFITRION_AUSENTE_MS = 5 * 60 * 1000;
+
+const SALA = {
+  maxParticipants: 1 + MAX_PONENTES + MAX_OYENTES,
+  emptyTimeout: 120,
+  // Si se van todos, la sala aguanta un poco más que el margen del anfitrión.
+  departureTimeout: 330,
+};
+
+const LLENO = 'Este Espacio está lleno. Inténtalo más tarde.';
+const NO_DISPONIBLE = 'Los Espacios no están disponibles ahora mismo. Vuelve pronto.';
+
+/**
+ * Si LiveKit falla al crear o abrir la sala (cuota mensual agotada, límite del
+ * plan, servicio caído…), se avisa con un mensaje amable y el resto de Zurdo sigue igual.
+ */
+function errorDeLivekit(e) {
+  logger.warn('LiveKit no disponible', String(e?.message ?? e ?? ''));
+  return new HttpsError('unavailable', NO_DISPONIBLE);
+}
+
+const espacios = db.collection('espacios');
+
+/** Cliente de la API de salas: usa https aunque LIVEKIT_URL sea wss://. */
+function salas() {
+  const host = LIVEKIT_URL.value().replace(/^ws/, 'http');
+  return new RoomServiceClient(host, LIVEKIT_API_KEY.value(), LIVEKIT_API_SECRET.value());
+}
+
+function exigirSesion(request) {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Tienes que entrar en tu cuenta');
+  return uid;
+}
+
+/** Misma condición que isVerified() de la app y isVerifiedUser() de las reglas. */
+function puedeCrear(u) {
+  if (!u) return false;
+  if (u.official === true) return true;
+  return u.verified === true && (u.verifiedName ?? '') === (u.name ?? '');
+}
+
+/** Las llamadas a LiveKit sobre alguien que ya no está en la sala fallan: da igual. */
+async function sinError(promesa) {
+  try {
+    return await promesa;
+  } catch (e) {
+    logger.debug('LiveKit', e?.message ?? e);
+    return null;
+  }
+}
+
+async function terminar(id, motivo) {
+  await espacios.doc(id).update({
+    estado: 'terminado',
+    terminadoEn: FieldValue.serverTimestamp(),
+    manos: [],
+    oyentes: 0,
+    anfitrionFueraDesde: null,
+  });
+  await sinError(salas().deleteRoom(id));
+  logger.info(`Espacio ${id} terminado: ${motivo}`);
+}
+
+/** Cuenta los oyentes conectados (todos menos el anfitrión y los ponentes). */
+function contarOyentes(participantes, e) {
+  const voces = new Set([e.anfitrionId, ...(e.ponentes ?? [])]);
+  return participantes.filter((p) => !voces.has(p.identity)).length;
+}
+
+// ---------------------------------------------------------------------------
+// Crear un Espacio (solo cuentas verificadas u oficiales).
+// ---------------------------------------------------------------------------
+export const crearEspacio = onCall({ secrets }, async (request) => {
+  const uid = exigirSesion(request);
+  const titulo = String(request.data?.titulo ?? '').trim();
+  if (!titulo || titulo.length > MAX_TITULO) {
+    throw new HttpsError('invalid-argument', `El título debe tener entre 1 y ${MAX_TITULO} caracteres`);
+  }
+  const u = (await db.doc(`users/${uid}`).get()).data();
+  if (!puedeCrear(u)) {
+    throw new HttpsError('permission-denied', 'Solo las cuentas verificadas pueden crear Espacios');
+  }
+  const abiertos = await espacios.where('anfitrionId', '==', uid).where('estado', '==', 'directo').limit(1).get();
+  if (!abiertos.empty) {
+    throw new HttpsError('failed-precondition', 'Ya tienes un Espacio en directo');
+  }
+
+  const ref = espacios.doc();
+  try {
+    await salas().createRoom({ name: ref.id, ...SALA });
+  } catch (e) {
+    throw errorDeLivekit(e);
+  }
+  await ref.set({
+    titulo,
+    anfitrionId: uid,
+    anfitrionNombre: u.name ?? '',
+    anfitrionHandle: u.handle ?? '',
+    estado: 'directo',
+    creadoEn: FieldValue.serverTimestamp(),
+    ponentes: [],
+    manos: [],
+    expulsados: [],
+    oyentes: 0,
+  });
+  return { id: ref.id };
+});
+
+// ---------------------------------------------------------------------------
+// Token para entrar en la sala de LiveKit (solo usuarios autenticados).
+// ---------------------------------------------------------------------------
+export const tokenEspacio = onCall({ secrets }, async (request) => {
+  const uid = exigirSesion(request);
+  const id = String(request.data?.espacioId ?? '');
+  if (!id) throw new HttpsError('invalid-argument', 'Falta el Espacio');
+  const snap = await espacios.doc(id).get();
+  const e = snap.data();
+  if (!e) throw new HttpsError('not-found', 'Ese Espacio no existe');
+  if (e.estado !== 'directo') throw new HttpsError('failed-precondition', 'El Espacio ha terminado');
+  if ((e.expulsados ?? []).includes(uid)) {
+    throw new HttpsError('permission-denied', 'El anfitrión te ha sacado de este Espacio');
+  }
+
+  const anfitrion = e.anfitrionId === uid;
+  const ponente = (e.ponentes ?? []).includes(uid);
+
+  // La sala puede haberse cerrado sola (anfitrión desconectado sin avisar).
+  let participantes;
+  try {
+    participantes = await salas().listParticipants(id);
+  } catch {
+    if (!anfitrion) {
+      await terminar(id, 'la sala ya no existe');
+      throw new HttpsError('failed-precondition', 'El Espacio ha terminado');
+    }
+    try {
+      await salas().createRoom({ name: id, ...SALA });
+    } catch (e) {
+      throw errorDeLivekit(e);
+    }
+    participantes = [];
+  }
+  const dentro = participantes.some((p) => p.identity === uid);
+  if (!anfitrion && !ponente && !dentro && contarOyentes(participantes, e) >= MAX_OYENTES) {
+    throw new HttpsError('resource-exhausted', LLENO);
+  }
+
+  const u = (await db.doc(`users/${uid}`).get()).data() ?? {};
+  const at = new AccessToken(LIVEKIT_API_KEY.value(), LIVEKIT_API_SECRET.value(), {
+    identity: uid,
+    name: u.name ?? '',
+    metadata: JSON.stringify({ handle: u.handle ?? '' }),
+    ttl: '4h',
+  });
+  at.addGrant({
+    roomJoin: true,
+    room: id,
+    canSubscribe: true,
+    // Solo audio y solo quien tiene la palabra. Nada de datos ni grabación.
+    canPublish: anfitrion || ponente,
+    canPublishSources: [TrackSource.MICROPHONE],
+    canPublishData: false,
+    canUpdateOwnMetadata: false,
+  });
+  return { url: LIVEKIT_URL.value(), token: await at.toJwt() };
+});
+
+// ---------------------------------------------------------------------------
+// Moderación: el anfitrión da y quita la palabra, silencia, expulsa y termina.
+// Un ponente puede dejar la palabra él mismo.
+// ---------------------------------------------------------------------------
+const PERMISO_PONENTE = { canSubscribe: true, canPublish: true, canPublishData: false, canPublishSources: [TrackSource.MICROPHONE] };
+const PERMISO_OYENTE = { canSubscribe: true, canPublish: false, canPublishData: false };
+
+export const moderarEspacio = onCall({ secrets }, async (request) => {
+  const uid = exigirSesion(request);
+  const id = String(request.data?.espacioId ?? '');
+  const accion = String(request.data?.accion ?? '');
+  const otro = String(request.data?.uid ?? '');
+  const ref = espacios.doc(id);
+
+  const e = (await ref.get()).data();
+  if (!e) throw new HttpsError('not-found', 'Ese Espacio no existe');
+  if (e.estado !== 'directo') throw new HttpsError('failed-precondition', 'El Espacio ha terminado');
+  const anfitrion = e.anfitrionId === uid;
+
+  if (accion === 'dejarPalabra') {
+    await ref.update({ ponentes: FieldValue.arrayRemove(uid) });
+    await sinError(salas().updateParticipant(id, uid, { permission: PERMISO_OYENTE }));
+    return { ok: true };
+  }
+
+  if (!anfitrion) throw new HttpsError('permission-denied', 'Solo el anfitrión puede hacer eso');
+
+  if (accion === 'terminar') {
+    await terminar(id, 'lo cerró el anfitrión');
+    return { ok: true };
+  }
+
+  if (!otro || otro === uid) throw new HttpsError('invalid-argument', 'Falta la persona');
+
+  switch (accion) {
+    case 'darPalabra': {
+      await db.runTransaction(async (tx) => {
+        const actual = (await tx.get(ref)).data();
+        const ponentes = actual.ponentes ?? [];
+        if (ponentes.includes(otro)) return;
+        if (ponentes.length >= MAX_PONENTES) {
+          throw new HttpsError('resource-exhausted', `Ya hay ${MAX_PONENTES} ponentes`);
+        }
+        if ((actual.expulsados ?? []).includes(otro)) {
+          throw new HttpsError('failed-precondition', 'Esa persona fue expulsada');
+        }
+        tx.update(ref, { ponentes: FieldValue.arrayUnion(otro), manos: FieldValue.arrayRemove(otro) });
+      });
+      await sinError(salas().updateParticipant(id, otro, { permission: PERMISO_PONENTE }));
+      break;
+    }
+    case 'quitarPalabra':
+      await ref.update({ ponentes: FieldValue.arrayRemove(otro) });
+      await sinError(salas().updateParticipant(id, otro, { permission: PERMISO_OYENTE }));
+      break;
+    case 'bajarMano':
+      await ref.update({ manos: FieldValue.arrayRemove(otro) });
+      break;
+    case 'silenciar': {
+      const p = await sinError(salas().getParticipant(id, otro));
+      for (const t of p?.tracks ?? []) {
+        if (t.source === TrackSource.MICROPHONE && !t.muted) {
+          await sinError(salas().mutePublishedTrack(id, otro, t.sid, true));
+        }
+      }
+      break;
+    }
+    case 'expulsar':
+      await ref.update({
+        expulsados: FieldValue.arrayUnion(otro),
+        ponentes: FieldValue.arrayRemove(otro),
+        manos: FieldValue.arrayRemove(otro),
+      });
+      await sinError(salas().removeParticipant(id, otro));
+      break;
+    default:
+      throw new HttpsError('invalid-argument', 'Acción desconocida');
+  }
+  return { ok: true };
+});
+
+// ---------------------------------------------------------------------------
+// Webhook de LiveKit: cuenta los oyentes y termina el Espacio si el anfitrión
+// se va (o la sala se cierra). Se configura en LiveKit Cloud → Settings → Webhooks.
+// ---------------------------------------------------------------------------
+export const webhookLivekit = onRequest({ secrets }, async (req, res) => {
+  if (req.method !== 'POST') {
+    res.status(405).end();
+    return;
+  }
+  let evento;
+  try {
+    const receptor = new WebhookReceiver(LIVEKIT_API_KEY.value(), LIVEKIT_API_SECRET.value());
+    evento = await receptor.receive(req.rawBody.toString('utf8'), req.get('Authorization'));
+  } catch (e) {
+    logger.warn('Webhook de LiveKit no válido', e?.message ?? e);
+    res.status(401).end();
+    return;
+  }
+
+  const id = evento.room?.name;
+  if (!id) {
+    res.status(200).end();
+    return;
+  }
+  const ref = espacios.doc(id);
+  const e = (await ref.get()).data();
+  if (!e || e.estado !== 'directo') {
+    res.status(200).end();
+    return;
+  }
+
+  try {
+    if (evento.event === 'room_finished') {
+      await terminar(id, 'la sala se cerró');
+    } else if (evento.participant?.identity === e.anfitrionId) {
+      // El anfitrión se va o vuelve: se apunta desde cuándo falta. Si no vuelve
+      // en 5 minutos, revisarEspacios cierra el Espacio.
+      await ref.update({
+        anfitrionFueraDesde: evento.event === 'participant_left' ? FieldValue.serverTimestamp() : null,
+      });
+    } else if (evento.event === 'participant_joined' || evento.event === 'participant_left') {
+      const participantes = (await sinError(salas().listParticipants(id))) ?? [];
+      const update = { oyentes: contarOyentes(participantes, e) };
+      // Quien se va deja de pedir la palabra.
+      if (evento.event === 'participant_left' && evento.participant?.identity) {
+        update.manos = FieldValue.arrayRemove(evento.participant.identity);
+      }
+      await ref.update(update);
+    }
+  } catch (err) {
+    logger.error('Webhook de LiveKit', err);
+  }
+  res.status(200).end();
+});
+
+// ---------------------------------------------------------------------------
+// Cada minuto: cierra los Espacios cuyo anfitrión lleva 5 minutos desconectado
+// y actualiza los oyentes. Funciona aunque no esté configurado el webhook.
+// ---------------------------------------------------------------------------
+export const revisarEspacios = onSchedule({ schedule: 'every 1 minutes', secrets }, async () => {
+  const vivos = await espacios.where('estado', '==', 'directo').get();
+  const ahora = Date.now();
+  for (const doc of vivos.docs) {
+    const e = doc.data();
+    try {
+      let participantes;
+      try {
+        participantes = await salas().listParticipants(doc.id);
+      } catch {
+        participantes = null; // La sala ya no existe en LiveKit.
+      }
+      const anfitrionDentro = participantes?.some((p) => p.identity === e.anfitrionId) ?? false;
+      if (anfitrionDentro) {
+        const update = { oyentes: contarOyentes(participantes, e) };
+        if (e.anfitrionFueraDesde) update.anfitrionFueraDesde = null;
+        await doc.ref.update(update);
+        continue;
+      }
+      // Ni siquiera entró: se cuenta desde que se creó.
+      const desde = (e.anfitrionFueraDesde ?? e.creadoEn)?.toMillis?.() ?? ahora;
+      if (ahora - desde >= ANFITRION_AUSENTE_MS) {
+        await terminar(doc.id, 'el anfitrión lleva 5 minutos desconectado');
+      } else if (!e.anfitrionFueraDesde) {
+        await doc.ref.update({ anfitrionFueraDesde: FieldValue.serverTimestamp() });
+      }
+    } catch (err) {
+      logger.error(`revisarEspacios ${doc.id}`, err);
+    }
+  }
+});

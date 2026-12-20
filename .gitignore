@@ -86,3 +86,7 @@ desktop.ini
 # ---------- APKs / AAB generados ----------
 *.apk
 *.aab
+# ---------- Cloud Functions ----------
+node_modules/
+functions/.env*
+functions/.secret.local

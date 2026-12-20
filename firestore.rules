@@ -317,6 +317,32 @@ service cloud.firestore {
       allow delete: if signedIn() && (request.auth.uid == reqId || isOfficial());
     }
 
+    // Espacios de audio en directo. Los crea, modera y termina la Cloud Function
+    // (functions/index.js). Desde la app solo se puede levantar o bajar la propia
+    // mano, como oyente y con el Espacio en directo.
+    match /espacios/{espacioId} {
+      allow read: if signedIn();
+      allow create, delete: if false;
+      allow update: if signedIn()
+        && resource.data.estado == 'directo'
+        && onlyChanged(['manos'])
+        && request.auth.uid != resource.data.anfitrionId
+        && !(request.auth.uid in resource.data.ponentes)
+        && !(request.auth.uid in resource.data.expulsados)
+        && request.resource.data.manos is list
+        && request.resource.data.manos.size() <= 100
+        && (
+          // Levantar la mano: solo se añade a sí mismo.
+          (request.resource.data.manos.size() == resource.data.manos.size() + 1
+            && request.resource.data.manos.toSet().difference(resource.data.manos.toSet())
+                 == [request.auth.uid].toSet())
+          // Bajarla: solo se quita a sí mismo.
+          || (request.resource.data.manos.size() == resource.data.manos.size() - 1
+            && resource.data.manos.toSet().difference(request.resource.data.manos.toSet())
+                 == [request.auth.uid].toSet())
+        );
+    }
+
     // Las denuncias solo se crean desde la app; se revisan en la consola de Firebase.
     match /reports/{reportId} {
       allow create: if signedIn() && request.resource.data.reporterId == request.auth.uid;
