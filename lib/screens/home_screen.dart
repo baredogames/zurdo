@@ -4,6 +4,7 @@ import '../services/compartir.dart';
 import '../services/enlaces.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
+import '../widgets/espacios_bar.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/zurdo_logo.dart';
 import 'chats_screen.dart';
@@ -164,6 +165,7 @@ class _FeedPageState extends State<_FeedPage> {
             Text('Zurdo', style: zTitle(24)),
           ]),
           actions: [
+            const CrearEspacioBoton(),
             StreamBuilder<int>(
               stream: _unreadChats,
               builder: (context, s) {
@@ -192,7 +194,10 @@ class _FeedPageState extends State<_FeedPage> {
             tabs: [Tab(text: 'Para ti'), Tab(text: 'Siguiendo')],
           ),
         ),
-        body: TabBarView(children: [
+        // Arriba del feed, los Espacios en directo (si hay).
+        body: Column(children: [
+          const EspaciosBar(),
+          Expanded(child: TabBarView(children: [
           PostList(
             stream: _feed,
             pinned: _pinned,
@@ -211,6 +216,7 @@ class _FeedPageState extends State<_FeedPage> {
               },
             ),
           ),
+        ])),
         ]),
       ),
     );
