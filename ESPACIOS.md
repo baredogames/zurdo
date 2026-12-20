@@ -31,14 +31,19 @@ Requisitos: el proyecto de Firebase en el plan **Blaze**, que necesitan las Clou
    firebase functions:secrets:set LIVEKIT_API_SECRET
    ```
    Los secretos quedan en Secret Manager. No van en el código ni en GitHub.
-3. Instala las dependencias de las funciones y despliega funciones, reglas e índices:
+3. Da permiso de Firestore a la cuenta de servicio con la que corren las funciones. El proyecto está en una organización que no da roles automáticos a las cuentas por defecto. Sin este paso, cada llamada falla con `PERMISSION_DENIED: Missing or insufficient permissions` y la app dice "Los Espacios no están disponibles ahora mismo".
+   En la consola de Google Cloud, ve a **IAM → Conceder acceso**. Principal: `811949567720-compute@developer.gserviceaccount.com`. Rol: **Usuario de Cloud Datastore** (`roles/datastore.user`). Con gcloud:
+   ```
+   gcloud projects add-iam-policy-binding zurdo-baredogames --member=serviceAccount:811949567720-compute@developer.gserviceaccount.com --role=roles/datastore.user
+   ```
+4. Instala las dependencias de las funciones y despliega funciones, reglas e índices:
    ```
    cd functions
    npm install
    cd ..
    firebase deploy --only functions,firestore:rules,firestore:indexes
    ```
-4. (Recomendado) En LiveKit Cloud, ve a **Settings → Webhooks** y añade la URL de `webhookLivekit`. Firebase la muestra al desplegar; tiene esta forma:
+5. (Recomendado) En LiveKit Cloud, ve a **Settings → Webhooks** y añade la URL de `webhookLivekit`. Firebase la muestra al desplegar; tiene esta forma:
    `https://europe-southwest1-zurdo-baredogames.cloudfunctions.net/webhookLivekit`
    Con el webhook, el número de oyentes y la desconexión del anfitrión se actualizan al instante. Sin él, `revisarEspacios` lo hace cada minuto.
 

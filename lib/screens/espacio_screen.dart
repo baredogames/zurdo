@@ -116,6 +116,7 @@ class _EspacioScreenState extends State<EspacioScreen> {
       // Quien crea el Espacio empieza hablando.
       if (_soyAnfitrion) await _ponerMicro(true);
     } catch (e) {
+      debugPrint('Espacios: no se pudo conectar a la sala: $e');
       // Espacio lleno, límite del plan de LiveKit o cuota agotada: aviso amable.
       if (mounted) {
         setState(() {
@@ -174,7 +175,8 @@ class _EspacioScreenState extends State<EspacioScreen> {
     try {
       await yo.setMicrophoneEnabled(encendido);
       setState(() => _micro = encendido);
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Espacios: no se pudo usar el micrófono: $e');
       _aviso('No se pudo usar el micrófono. Revisa que Zurdo tenga permiso');
     }
   }

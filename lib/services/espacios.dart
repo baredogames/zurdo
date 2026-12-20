@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart';
 
 import 'zurdo_service.dart';
 
@@ -113,6 +114,8 @@ class EspaciosService {
       final r = await _functions.httpsCallable(nombre).call<Map<String, dynamic>>(datos);
       return r.data as T;
     } on FirebaseFunctionsException catch (e) {
+      // El aviso al usuario es genérico; el error real queda en la consola.
+      debugPrint('Espacios: $nombre falló [${e.code}] ${e.message} ${e.details ?? ''}');
       throw EspacioException(switch (e.code) {
         'resource-exhausted' when nombre == 'tokenEspacio' => lleno,
         'unavailable' || 'internal' when nombre != 'moderarEspacio' => noDisponible,
