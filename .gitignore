@@ -90,3 +90,6 @@ desktop.ini
 node_modules/
 functions/.env*
 functions/.secret.local
+# ---------- Firebase CLI y notas locales ----------
+.firebase/
+huellas-play.txt
