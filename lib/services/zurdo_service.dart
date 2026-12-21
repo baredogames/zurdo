@@ -108,8 +108,19 @@ class ZurdoService {
 
   // ---------- Entrar con Google o X ----------
 
+  /// ID del cliente web de OAuth (el oauth_client con client_type 3 de
+  /// android/app/google-services.json). En Android hace falta para que Google
+  /// devuelva un idToken que Firebase Auth acepte.
+  static const googleServerClientId =
+      '811949567720-ek7hdmmt9pfq1lm32ktmnorgaouac658.apps.googleusercontent.com';
+
   Future<void>? _googleInit;
-  Future<void> _googleListo() => _googleInit ??= GoogleSignIn.instance.initialize();
+  Future<void> _googleListo() => _googleInit ??= GoogleSignIn.instance
+      .initialize(serverClientId: kIsWeb ? null : googleServerClientId)
+      .catchError((Object e) {
+        _googleInit = null; // Que el siguiente intento vuelva a inicializar.
+        throw e;
+      });
 
   /// Pide a Google la credencial (en Android abre el selector de cuentas).
   Future<AuthCredential> _credencialGoogle() async {

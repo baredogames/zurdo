@@ -65,12 +65,19 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await entrar();
     } on FirebaseAuthException catch (e) {
+      debugPrint('Login: FirebaseAuthException ${e.code}: ${e.message}');
       if (!_cancelado(e.code)) _error = _mensaje(e.code);
     } on GoogleSignInException catch (e) {
-      if (e.code != GoogleSignInExceptionCode.canceled) {
-        _error = 'No se pudo entrar con Google (${e.code.name})';
-      }
+      // En Android, un fallo de configuración (huella SHA, cliente OAuth…) también
+      // llega como "canceled": se enseña siempre, con el detalle de Google.
+      debugPrint('Login: GoogleSignInException ${e.code.name}: ${e.description}');
+      final detalle = (e.description ?? '').trim();
+      _error = e.code == GoogleSignInExceptionCode.canceled
+          ? 'No se completó el inicio de sesión con Google'
+              '${detalle.isEmpty ? '' : ' ($detalle)'}. Si elegiste una cuenta, inténtalo de nuevo.'
+          : 'No se pudo entrar con Google (${e.code.name})${detalle.isEmpty ? '' : ': $detalle'}';
     } catch (e) {
+      debugPrint('Login: error al entrar: $e');
       _error = e.toString();
     }
     if (mounted) setState(() => _cargando = false);
