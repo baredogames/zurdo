@@ -124,7 +124,7 @@ class EspaciosService {
     }
   }
 
-  /// Crea un Espacio (solo cuentas verificadas) y devuelve su id.
+  /// Crea un Espacio (cualquier usuario con sesión) y devuelve su id.
   Future<String> crear(String titulo) async {
     final r = await _llamar<Map<String, dynamic>>('crearEspacio', {'titulo': titulo.trim()});
     return r['id'] as String;

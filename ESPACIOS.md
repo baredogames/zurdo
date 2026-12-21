@@ -2,7 +2,7 @@
 
 Los Espacios son salas de audio en directo, al estilo de X Spaces. Funcionan en la web y en Android.
 
-- Los crean las cuentas verificadas u oficiales.
+- Puede crearlos cualquier usuario con sesión iniciada (uno en directo a la vez por persona).
 - El anfitrión da y quita la palabra (hasta 5 ponentes), silencia y saca a gente.
 - Pueden escuchar hasta 50 personas, y pueden levantar la mano para pedir la palabra.
 - No se graba nada.

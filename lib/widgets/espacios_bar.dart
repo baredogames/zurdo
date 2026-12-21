@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../screens/espacio_screen.dart';
 import '../services/espacios.dart';
-import '../services/zurdo_service.dart';
 import '../theme.dart';
 
 void abrirEspacio(BuildContext context, String id) => Navigator.of(context)
@@ -83,28 +82,17 @@ class _Tarjeta extends StatelessWidget {
   }
 }
 
-/// Botón de la barra superior para crear un Espacio. Solo lo ven las cuentas
-/// verificadas u oficiales (la Cloud Function lo comprueba también).
+/// Botón de la barra superior para crear un Espacio. Lo ve cualquier usuario con
+/// sesión iniciada (la pantalla de inicio solo se muestra con sesión).
 class CrearEspacioBoton extends StatelessWidget {
   const CrearEspacioBoton({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final service = ZurdoService.instance;
-    return StreamBuilder(
-      stream: service.myProfileDoc(service.uid),
-      builder: (context, snap) {
-        final u = snap.data?.data();
-        final puede = ZurdoService.isVerified(u) || u?['official'] == true;
-        if (!puede) return const SizedBox.shrink();
-        return IconButton(
-          tooltip: 'Crear un Espacio',
-          onPressed: () => _crear(context),
-          icon: const Icon(Icons.podcasts, size: 26),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => IconButton(
+        tooltip: 'Crear un Espacio',
+        onPressed: () => _crear(context),
+        icon: const Icon(Icons.podcasts, size: 26),
+      );
 
   Future<void> _crear(BuildContext context) async {
     final id = await showDialog<String>(context: context, builder: (_) => const _CrearDialogo());

@@ -95,12 +95,6 @@ function exigirSesion(request) {
   return uid;
 }
 
-/** Misma condición que isVerified() de la app y isVerifiedUser() de las reglas. */
-function puedeCrear(u) {
-  if (!u) return false;
-  if (u.official === true) return true;
-  return u.verified === true && (u.verifiedName ?? '') === (u.name ?? '');
-}
 
 /** Las llamadas a LiveKit sobre alguien que ya no está en la sala fallan: da igual. */
 async function sinError(accion) {
@@ -131,7 +125,7 @@ function contarOyentes(participantes, e) {
 }
 
 // ---------------------------------------------------------------------------
-// Crear un Espacio (solo cuentas verificadas u oficiales).
+// Crear un Espacio (cualquier usuario con sesión iniciada).
 // ---------------------------------------------------------------------------
 export const crearEspacio = onCall({ secrets }, async (request) => {
   const uid = exigirSesion(request);
@@ -140,8 +134,9 @@ export const crearEspacio = onCall({ secrets }, async (request) => {
     throw new HttpsError('invalid-argument', `El título debe tener entre 1 y ${MAX_TITULO} caracteres`);
   }
   const u = (await db.doc(`users/${uid}`).get()).data();
-  if (!puedeCrear(u)) {
-    throw new HttpsError('permission-denied', 'Solo las cuentas verificadas pueden crear Espacios');
+  // Cualquier usuario con sesión y perfil creado puede abrir un Espacio.
+  if (!u) {
+    throw new HttpsError('failed-precondition', 'Completa tu perfil antes de crear un Espacio');
   }
   const abiertos = await espacios.where('anfitrionId', '==', uid).where('estado', '==', 'directo').limit(1).get();
   if (!abiertos.empty) {
