@@ -59,7 +59,12 @@ class Message {
     required this.text,
     required this.createdAt,
     this.imageUrl,
+    this.eliminado = false,
   });
+
+  /// Texto que queda en un mensaje eliminado para todos. Es también lo que ven las
+  /// versiones antiguas de la app, que no conocen el campo «eliminado».
+  static const textoEliminado = 'Mensaje eliminado';
 
   /// Texto que se guarda cuando se envía una foto sin escribir nada. Las versiones
   /// anteriores de la app, que no muestran fotos, enseñan al menos este aviso.
@@ -73,6 +78,9 @@ class Message {
   /// Foto del mensaje, si la lleva.
   final String? imageUrl;
 
+  /// El remitente lo eliminó para todos: ya no queda ni el texto ni la foto.
+  final bool eliminado;
+
   /// Lo que escribió la persona (vacío si solo mandó una foto).
   String get visibleText => imageUrl != null && text == soloFoto ? '' : text;
 
@@ -83,6 +91,7 @@ class Message {
       from: d['from'] as String? ?? '',
       text: d['text'] as String? ?? '',
       imageUrl: d['imageUrl'] as String?,
+      eliminado: d['eliminado'] == true,
       createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
   }

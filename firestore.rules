@@ -42,6 +42,14 @@ service cloud.firestore {
       let u = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
       return u.get('admin', false) == true || u.get('official', false) == true;
     }
+    // Edición de texto (publicaciones, citas, comentarios y respuestas): solo el autor,
+    // y solo cambia `text` y `editedAt`, que es la hora del servidor.
+    function edicionDeTexto() {
+      return resource.data.authorId == request.auth.uid
+        && onlyChanged(['text', 'editedAt'])
+        && request.resource.data.editedAt == request.time
+        && request.resource.data.text is string;
+    }
     function storageUrl(u) {
       return u is string && u.matches('https://firebasestorage[.]googleapis[.]com/.*');
     }
@@ -183,6 +191,16 @@ service cloud.firestore {
         // Las cuentas oficiales pueden fijar sus publicaciones
         || (resource.data.authorId == request.auth.uid && isOfficial()
             && onlyChanged(['pinned']) && request.resource.data.pinned is bool)
+        // El autor edita el texto: mismo límite que al publicar, y no puede quedar
+        // vacía si no lleva foto, vídeo, enlace ni cita.
+        || (edicionDeTexto()
+            && (request.resource.data.text.size() <= 280
+                || (request.resource.data.text.size() <= 5000 && sinLimiteDeCaracteres()))
+            && (request.resource.data.text.size() > 0
+                || 'imageUrls' in resource.data
+                || 'videoUrl' in resource.data
+                || 'link' in resource.data
+                || 'quote' in resource.data))
       );
 
       match /likes/{likerId} {
@@ -207,14 +225,19 @@ service cloud.firestore {
                   && request.resource.data.replyToId is string
                   && request.resource.data.replyToHandle is string
                   && request.resource.data.replyToHandle.size() <= 15));
-        // «Me gusta» en comentarios: igual que en las publicaciones
-        allow update: if signedIn()
-          && onlyChanged(['likeCount']) && step('likeCount')
-          && (sube('likeCount')
-              ? (!exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
-                 && existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)))
-              : (exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
-                 && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))));
+        allow update: if signedIn() && (
+          // «Me gusta» en comentarios: igual que en las publicaciones
+          (onlyChanged(['likeCount']) && step('likeCount')
+            && (sube('likeCount')
+                ? (!exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+                   && existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)))
+                : (exists(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid))
+                   && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)/likes/$(request.auth.uid)))))
+          // El autor edita el texto, con el mismo límite que al comentar
+          || (edicionDeTexto()
+              && request.resource.data.text.size() > 0
+              && request.resource.data.text.size() <= 280)
+        );
         match /likes/{likerId} {
           allow read: if signedIn();
           allow write: if signedIn() && request.auth.uid == likerId;
@@ -277,6 +300,10 @@ service cloud.firestore {
           && mutuos(request.auth.uid, otro()))
         // Marcar como leída
         || (onlyChanged(['readAt']) && soloMiLectura())
+        // Quien envió el último mensaje lo ha eliminado: la vista previa lo dice.
+        || (onlyChanged(['lastText'])
+          && resource.data.lastFrom == request.auth.uid
+          && request.resource.data.lastText == 'Mensaje eliminado')
       );
       // Al borrar la cuenta se borra la conversación
       allow delete: if miembro();
@@ -294,6 +321,18 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && mutuos(request.auth.uid, otro());
         allow delete: if miembro() && resource.data.from == request.auth.uid;
+        // «Eliminar para todos»: solo el remitente, y el mensaje queda exactamente así:
+        // sin foto, con el texto «Mensaje eliminado» y sin tocar remitente ni fecha.
+        // No exige seguirse todavía: se puede eliminar aunque ya no seáis mutuos.
+        allow update: if miembro()
+          && resource.data.from == request.auth.uid
+          && resource.data.get('eliminado', false) != true
+          && request.resource.data.keys().hasOnly(['from', 'text', 'createdAt', 'eliminado', 'eliminadoEn'])
+          && request.resource.data.from == resource.data.from
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.text == 'Mensaje eliminado'
+          && request.resource.data.eliminado == true
+          && request.resource.data.eliminadoEn == request.time;
       }
     }
 

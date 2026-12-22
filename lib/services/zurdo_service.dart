@@ -907,6 +907,21 @@ class ZurdoService {
     }
   }
 
+  /// Cambia el texto de una publicación mía (también citas). Fotos, vídeo, enlace y
+  /// cita no se tocan; la fecha, la posición en el feed, los «me gusta», los
+  /// comentarios y los guardados tampoco. Las copias del texto en citas y avisos
+  /// de otras personas las pone al día una Cloud Function (copiasAlEditarPost).
+  Future<void> editPost(Post post, String text) async {
+    if (post.authorId != uid) throw ZurdoException('Solo puedes editar tus publicaciones');
+    final t = text.trim();
+    if (t.length > maxCharsPublicar) throw ZurdoException('Máximo $maxCharsPublicar caracteres');
+    final tieneAlgoMas =
+        post.imageUrls.isNotEmpty || post.videoUrl != null || post.link != null || post.quote != null;
+    if (t.isEmpty && !tieneAlgoMas) throw ZurdoException('La publicación no puede quedar vacía');
+    if (t == post.text) return;
+    await _posts.doc(post.id).update({'text': t, 'editedAt': FieldValue.serverTimestamp()});
+  }
+
   Future<void> deletePost(String postId) async {
     final comments = await _posts.doc(postId).collection('comments').get();
     await _deleteAll(comments.docs.map((d) => d.reference));
@@ -973,6 +988,16 @@ class ZurdoService {
     if (post.authorId != uid && post.authorId != replyTo?.authorId) {
       await _notify(post.authorId, type: 'comment', postId: post.id, text: t, me: me);
     }
+  }
+
+  /// Cambia el texto de un comentario o respuesta míos (mismo límite que al comentar).
+  Future<void> editComment(String postId, Comment comment, String text) async {
+    if (comment.authorId != uid) throw ZurdoException('Solo puedes editar tus comentarios');
+    final t = text.trim();
+    if (t.isEmpty) throw ZurdoException('El comentario está vacío');
+    if (t.length > maxChars) throw ZurdoException('Máximo $maxChars caracteres');
+    if (t == comment.text) return;
+    await _commentRef(postId, comment.id).update({'text': t, 'editedAt': FieldValue.serverTimestamp()});
   }
 
   /// Borra un comentario (el suyo, o cualquiera si la publicación es mía).
@@ -1145,6 +1170,41 @@ class ZurdoService {
         } catch (_) {}
       }
     }
+  }
+
+  /// «Eliminar para todos» un mensaje mío: se borra de verdad la foto (en Storage) y
+  /// el texto, y queda «Mensaje eliminado» en su lugar. Si era el último mensaje de la
+  /// conversación, la vista previa de la lista de chats también lo dice.
+  Future<void> deleteMessageForAll(String chatId, Message message) async {
+    final me = uid;
+    if (message.from != me) throw ZurdoException('Solo puedes eliminar tus mensajes');
+    if (message.eliminado) return;
+    // Primero la foto: si luego fallara Firestore, se puede volver a intentar.
+    if (message.imageUrl != null) {
+      try {
+        await _storage.ref('chats/$me/$chatId/${message.id}').delete();
+      } on FirebaseException catch (e) {
+        if (e.code != 'object-not-found') rethrow;
+      }
+    }
+    final chatRef = _chats.doc(chatId);
+    final msgRef = chatRef.collection('messages').doc(message.id);
+    final ultimo = await chatRef.collection('messages').orderBy('createdAt', descending: true).limit(1).get();
+    final eraElUltimo = ultimo.docs.isNotEmpty && ultimo.docs.first.id == message.id;
+    final batch = _db.batch();
+    // set() sin merge sustituye el documento entero: el texto y la URL de la foto
+    // desaparecen. Remitente y fecha se copian tal cual (las reglas lo comprueban).
+    final actual = (await msgRef.get()).data();
+    if (actual == null) return;
+    batch.set(msgRef, {
+      'from': actual['from'],
+      'createdAt': actual['createdAt'],
+      'text': Message.textoEliminado,
+      'eliminado': true,
+      'eliminadoEn': FieldValue.serverTimestamp(),
+    });
+    if (eraElUltimo) batch.update(chatRef, {'lastText': Message.textoEliminado});
+    await batch.commit();
   }
 
   /// Marca la conversación como leída por mí.

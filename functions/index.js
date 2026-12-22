@@ -15,6 +15,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver } from 'livekit-server-sdk';
@@ -397,5 +398,117 @@ export const revisarEspacios = onSchedule(
       logger.error(`revisarEspacios ${doc.id}`, err);
     }
   }
+  },
+);
+
+// ===========================================================================
+// Ediciones: copias del texto en otros documentos
+// ===========================================================================
+//
+// Al editar una publicación o un comentario, su texto está copiado en:
+//  - las citas y los «compartidos» de otras personas (quote.text en posts/),
+//  - los avisos que generaron (users/{uid}/notifications/{id}).text.
+// Las denuncias (reports/) NO se tocan: moderación necesita el texto denunciado.
+//
+// Los disparadores de Firestore tienen que estar en la región de la base de datos.
+// Solo actúan si ha cambiado `text`; con un «me gusta» o un contador salen sin hacer
+// nada. No pueden entrar en bucle: escriben quote.text (no text) en otras
+// publicaciones, así que el disparador que provocan sale en la primera comprobación.
+
+const REGION_FIRESTORE = '__REGION_FIRESTORE__';
+const MAX_TEXTO_CITA = 500; // Igual que en ZurdoService.repost (_recortar).
+const MAX_TEXTO_AVISO = 120; // Igual que en ZurdoService._notify.
+
+/** Mismo recorte que _recortar() en la app. */
+function recortarCita(t) {
+  return t.length <= MAX_TEXTO_CITA ? t : `${t.substring(0, MAX_TEXTO_CITA - 1)}…`;
+}
+
+/** Mismo recorte que _notify() en la app. */
+function recortarAviso(t) {
+  return t.length > MAX_TEXTO_AVISO ? `${t.substring(0, MAX_TEXTO_AVISO - 3)}...` : t;
+}
+
+/** Lo que muestra la cita de una publicación (igual que en ZurdoService.repost). */
+function textoDeCita(post) {
+  const t = post.text ?? '';
+  if (t) return recortarCita(t);
+  return recortarCita(post.link ?? (post.videoUrl ? '🎥 Vídeo' : ''));
+}
+
+/** Actualiza sin romper el resto si un documento ya no existe (p. ej. un aviso borrado). */
+function actualizar(escritor, ref, datos) {
+  escritor.update(ref, datos).catch((e) => logger.warn(`No se pudo actualizar ${ref.path}`, e?.message ?? e));
+}
+
+/** Avisos con ese postId (en todos los usuarios) que cumplen [filtro]. */
+async function avisosDe(postId, filtro) {
+  const s = await db.collectionGroup('notifications').where('postId', '==', postId).get();
+  return s.docs.filter((d) => filtro(d.data()));
+}
+
+/**
+ * Pone [texto] en quote.text de las publicaciones que citan algo, y en los avisos
+ * de «compartido» de las que no añadieron texto propio (esos avisos enseñan lo citado).
+ */
+async function actualizarCitas(citas, texto, escritor) {
+  for (const c of citas) {
+    actualizar(escritor, c.ref, { 'quote.text': texto });
+    if (!(c.data().text ?? '')) {
+      const avisos = await avisosDe(c.id, (n) => n.type === 'repost' && n.fromId === c.data().authorId);
+      for (const a of avisos) actualizar(escritor, a.ref, { text: recortarAviso(texto) });
+    }
+  }
+}
+
+export const copiasAlEditarPost = onDocumentUpdated(
+  { document: 'posts/{postId}', region: REGION_FIRESTORE },
+  async (event) => {
+    const antes = event.data?.before.data();
+    const despues = event.data?.after.data();
+    if (!antes || !despues || antes.text === despues.text) return;
+    const { postId } = event.params;
+    const escritor = db.bulkWriter();
+
+    // 1) Citas y compartidos de esta publicación (no los de sus comentarios).
+    const citas = (await db.collection('posts').where('quote.postId', '==', postId).get())
+      .docs.filter((d) => !d.data().quote?.commentId);
+    await actualizarCitas(citas, textoDeCita(despues), escritor);
+
+    // 2) Si esta publicación cita a otra, el aviso que recibió el autor original.
+    if (despues.quote) {
+      const texto = despues.text ? despues.text : (despues.quote.text ?? '');
+      const avisos = await avisosDe(postId, (n) => n.type === 'repost' && n.fromId === despues.authorId);
+      for (const a of avisos) actualizar(escritor, a.ref, { text: recortarAviso(texto) });
+    }
+
+    await escritor.close();
+    logger.info(`Post ${postId} editado: ${citas.length} citas actualizadas`);
+  },
+);
+
+export const copiasAlEditarComentario = onDocumentUpdated(
+  { document: 'posts/{postId}/comments/{commentId}', region: REGION_FIRESTORE },
+  async (event) => {
+    const antes = event.data?.before.data();
+    const despues = event.data?.after.data();
+    if (!antes || !despues || antes.text === despues.text) return;
+    const { postId, commentId } = event.params;
+    const escritor = db.bulkWriter();
+
+    // 1) Citas y compartidos de este comentario.
+    const citas = (await db.collection('posts').where('quote.postId', '==', postId).get())
+      .docs.filter((d) => d.data().quote?.commentId === commentId);
+    await actualizarCitas(citas, despues.text ?? '', escritor);
+
+    // 2) Avisos de «comentario» o «respuesta» que generó. No guardan el id del
+    //    comentario, así que se reconocen por publicación, autor y texto anterior.
+    const anterior = recortarAviso(antes.text ?? '');
+    const avisos = await avisosDe(postId, (n) =>
+      (n.type === 'comment' || n.type === 'reply') && n.fromId === despues.authorId && n.text === anterior);
+    for (const a of avisos) actualizar(escritor, a.ref, { text: recortarAviso(despues.text ?? '') });
+
+    await escritor.close();
+    logger.info(`Comentario ${postId}/${commentId} editado: ${citas.length} citas actualizadas`);
   },
 );

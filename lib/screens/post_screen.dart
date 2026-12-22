@@ -4,6 +4,7 @@ import '../models/comment.dart';
 import '../models/post.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
+import '../widgets/editar_texto.dart';
 import '../widgets/post_tile.dart';
 import 'profile_screen.dart';
 
@@ -273,7 +274,8 @@ class _CommentTile extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Flexible(
-                child: Text('@${comment.authorHandle} · ${timeAgo(comment.createdAt)}',
+                child: Text(
+                    '@${comment.authorHandle} · ${timeAgo(comment.createdAt)}${comment.editado ? ' · Editado' : ''}',
                     overflow: TextOverflow.ellipsis, style: TextStyle(color: ZColors.gris, fontSize: 13)),
               ),
             ]),
@@ -320,13 +322,22 @@ class _CommentTile extends StatelessWidget {
           icon: Icon(Icons.more_horiz, color: ZColors.gris, size: 20),
           tooltip: 'Más opciones',
           onSelected: (v) async {
-            if (v == 'borrar') {
+            if (v == 'editar') {
+              await editarTexto(
+                context,
+                titulo: comment.parentId == null ? 'Editar comentario' : 'Editar respuesta',
+                inicial: comment.text,
+                maxChars: ZurdoService.maxChars,
+                guardar: (t) => service.editComment(post.id, comment, t),
+              );
+            } else if (v == 'borrar') {
               await service.deleteComment(post.id, comment.id);
             } else if (v == 'bloquear' && context.mounted) {
               await confirmBlock(context, comment.authorId, comment.authorHandle);
             }
           },
           itemBuilder: (_) => [
+            if (mine) const PopupMenuItem(value: 'editar', child: Text('Editar')),
             if (canDelete) const PopupMenuItem(value: 'borrar', child: Text('Borrar comentario')),
             if (!mine) PopupMenuItem(value: 'bloquear', child: Text('Bloquear a @${comment.authorHandle}')),
           ],
