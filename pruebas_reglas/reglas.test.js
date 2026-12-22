@@ -162,7 +162,7 @@ describe('Eliminar mensajes para todos', () => {
     const db = como('ana');
     const b = writeBatch(db);
     b.set(doc(db, 'chats/ana_beto/messages/m1'), eliminado());
-    b.update(doc(db, 'chats/ana_beto'), { lastText: ELIMINADO });
+    b.update(doc(db, 'chats/ana_beto'), { lastText: ELIMINADO, lastMessageId: 'm1' });
     await assertSucceeds(b.commit());
   });
   test('la otra persona no puede eliminarlo', () =>
@@ -183,13 +183,41 @@ describe('Eliminar mensajes para todos', () => {
     await assertSucceeds(setDoc(doc(como('ana'), 'chats/ana_beto/messages/m1'), eliminado()));
     await assertFails(setDoc(doc(como('ana'), 'chats/ana_beto/messages/m1'), eliminado()));
   });
-  test('solo quien envió el último mensaje pone «Mensaje eliminado» en la vista previa', async () => {
-    await assertFails(updateDoc(doc(como('beto'), 'chats/ana_beto'), { lastText: ELIMINADO }));
-    await assertFails(updateDoc(doc(como('ana'), 'chats/ana_beto'), { lastText: ELIMINADO, lastFrom: 'beto' }));
-    // Ya no os seguís: la regla de «mensaje nuevo» no vale; solo queda la de eliminar.
+  test('«Mensaje eliminado» en la vista previa solo si se elimina en la misma operación', async () => {
+    // Sin eliminar el mensaje, no.
+    await assertFails(updateDoc(doc(como('ana'), 'chats/ana_beto'), { lastText: ELIMINADO, lastMessageId: 'm1' }));
+    // beto no envió el último mensaje.
+    const dbBeto = como('beto');
+    const b = writeBatch(dbBeto);
+    b.set(doc(dbBeto, 'chats/ana_beto/messages/m2'), eliminado({ from: 'beto' }));
+    b.update(doc(dbBeto, 'chats/ana_beto'), { lastText: ELIMINADO, lastMessageId: 'm2' });
+    await assertFails(b.commit());
+    // Ya no os seguís: solo vale la rama de eliminar, y no admite otro texto.
     await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'users/beto/following/ana')));
     await assertFails(updateDoc(doc(como('ana'), 'chats/ana_beto'), { lastText: 'otra cosa' }));
-    await assertSucceeds(updateDoc(doc(como('ana'), 'chats/ana_beto'), { lastText: ELIMINADO }));
+    const db = como('ana');
+    const c = writeBatch(db);
+    c.set(doc(db, 'chats/ana_beto/messages/m1'), eliminado());
+    c.update(doc(db, 'chats/ana_beto'), { lastText: 'otra cosa', lastMessageId: 'm1' });
+    await assertFails(c.commit());
+  });
+  test('si el chat sabe cuál es el último mensaje, solo ese cambia la vista previa', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'chats/ana_beto/messages/m3'), { from: 'ana', text: 'último', createdAt: fijo });
+      await updateDoc(doc(db, 'chats/ana_beto'), { lastText: 'último', lastMessageId: 'm3' });
+    });
+    const db = como('ana');
+    const b = writeBatch(db);
+    b.set(doc(db, 'chats/ana_beto/messages/m1'), eliminado());
+    b.update(doc(db, 'chats/ana_beto'), { lastText: ELIMINADO, lastMessageId: 'm1' });
+    await assertFails(b.commit());
+    // Sin tocar la vista previa, el mensaje sí se elimina.
+    await assertSucceeds(setDoc(doc(db, 'chats/ana_beto/messages/m1'), eliminado()));
+    const c = writeBatch(db);
+    c.set(doc(db, 'chats/ana_beto/messages/m3'), eliminado({ createdAt: fijo }));
+    c.update(doc(db, 'chats/ana_beto'), { lastText: ELIMINADO });
+    await assertSucceeds(c.commit());
   });
   test('se puede eliminar aunque ya no os sigáis', async () => {
     await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'users/beto/following/ana')));
@@ -200,5 +228,88 @@ describe('Eliminar mensajes para todos', () => {
     await assertSucceeds(setDoc(doc(como('beto'), 'chats/ana_beto/messages/m3'), {
       from: 'beto', text: 'nuevo', createdAt: serverTimestamp(),
     }));
+  });
+});
+
+describe('Vista previa de los chats (lastText)', () => {
+  // Lo que hace la app 1.11.0: crea el mensaje y la vista previa en la misma operación.
+  const enviar = (uid, id, msg, previa, { crear = false } = {}) => {
+    const db = como(uid);
+    const b = writeBatch(db);
+    b.set(doc(db, `chats/ana_beto/messages/${id}`), { from: uid, createdAt: serverTimestamp(), ...msg });
+    const resumen = { lastFrom: uid, lastAt: serverTimestamp(), lastMessageId: id, ...previa };
+    if (crear) b.set(doc(db, 'chats/ana_beto'), { members: ['ana', 'beto'], readAt: { [uid]: serverTimestamp() }, ...resumen });
+    else b.update(doc(db, 'chats/ana_beto'), { ...resumen, [`readAt.${uid}`]: serverTimestamp() });
+    return b.commit();
+  };
+  // Lo que hacen las versiones 1.3.0 a 1.10.3: sin lastMessageId.
+  const enviarAntigua = (uid, id, texto, { crear = false } = {}) => {
+    const db = como(uid);
+    const b = writeBatch(db);
+    const resumen = { lastText: texto, lastFrom: uid, lastAt: serverTimestamp() };
+    if (crear) b.set(doc(db, 'chats/ana_beto'), { members: ['ana', 'beto'], readAt: { [uid]: serverTimestamp() }, ...resumen });
+    else b.update(doc(db, 'chats/ana_beto'), { ...resumen, [`readAt.${uid}`]: serverTimestamp() });
+    b.set(doc(db, `chats/ana_beto/messages/${id}`), { from: uid, text: texto, createdAt: serverTimestamp() });
+    return b.commit();
+  };
+  const largo = 'a'.repeat(150);
+
+  test('mensaje de texto', () => assertSucceeds(enviar('beto', 'n1', { text: 'hola' }, { lastText: 'hola' })));
+  test('foto con texto y foto sola', async () => {
+    await assertSucceeds(enviar('beto', 'n1', { text: 'mira', imageUrl: fotoUrl }, { lastText: '📷 mira' }));
+    await assertSucceeds(enviar('ana', 'n2', { text: '📷 Foto', imageUrl: fotoUrl }, { lastText: '📷 Foto' }));
+  });
+  test('texto largo recortado a 97 + «...», sin partir un emoji', async () => {
+    await assertSucceeds(enviar('beto', 'n1', { text: largo }, { lastText: 'a'.repeat(97) + '...' }));
+    const conEmoji = 'a'.repeat(96) + '😀' + 'b'.repeat(20); // el emoji ocupa las posiciones 96 y 97
+    await assertSucceeds(enviar('ana', 'n2', { text: conEmoji }, { lastText: 'a'.repeat(96) + '...' }));
+  });
+  test('crear el chat con el primer mensaje', async () => {
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'chats/ana_beto')));
+    await assertSucceeds(enviar('ana', 'n1', { text: 'hola' }, { lastText: 'hola' }, { crear: true }));
+  });
+  test('crear el chat con una vista previa falsa falla', async () => {
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'chats/ana_beto')));
+    await assertFails(enviar('ana', 'n1', { text: 'hola' }, { lastText: 'adiós' }, { crear: true }));
+  });
+  test('la vista previa no puede ser otro texto', async () => {
+    await assertFails(enviar('beto', 'n1', { text: 'hola' }, { lastText: 'te debo 100 €' }));
+    await assertFails(enviar('beto', 'n1', { text: largo }, { lastText: 'a'.repeat(50) + '...' }));
+    await assertFails(enviar('beto', 'n1', { text: 'hola' }, { lastText: '📷 hola' })); // no lleva foto
+  });
+  test('tiene que nombrar un mensaje mío creado en esta operación', async () => {
+    // Un mensaje que ya existía.
+    await assertFails(updateDoc(doc(como('beto'), 'chats/ana_beto'), {
+      lastText: 'qué tal', lastFrom: 'beto', lastAt: serverTimestamp(), lastMessageId: 'm2',
+    }));
+    // Un mensaje que no existe.
+    await assertFails(updateDoc(doc(como('beto'), 'chats/ana_beto'), {
+      lastText: 'hola', lastFrom: 'beto', lastAt: serverTimestamp(), lastMessageId: 'nada',
+    }));
+  });
+  test('la hora de la vista previa es la del servidor', () =>
+    assertFails(enviar('beto', 'n1', { text: 'hola' }, { lastText: 'hola', lastAt: fijo })));
+  test('ya no se puede cambiar la vista previa sin enviar nada (app nueva)', async () => {
+    await assertFails(updateDoc(doc(como('ana'), 'chats/ana_beto'), { lastText: 'falso', lastMessageId: 'm1' }));
+    await assertFails(updateDoc(doc(como('ana'), 'chats/ana_beto'), { lastMessageId: 'm2' }));
+  });
+  test('marcar como leído sigue funcionando', () =>
+    assertSucceeds(updateDoc(doc(como('beto'), 'chats/ana_beto'), { 'readAt.beto': serverTimestamp() })));
+
+  test('las versiones 1.3.0 a 1.10.3 siguen enviando mensajes', async () => {
+    await assertSucceeds(enviarAntigua('beto', 'v1', 'desde la app antigua'));
+    // También a un chat que ya tiene lastMessageId de la app nueva.
+    await assertSucceeds(enviar('ana', 'n1', { text: 'desde la nueva' }, { lastText: 'desde la nueva' }));
+    await assertSucceeds(enviarAntigua('beto', 'v2', 'otra vez desde la antigua'));
+  });
+  test('las versiones antiguas siguen creando chats', async () => {
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'chats/ana_beto')));
+    await assertSucceeds(enviarAntigua('ana', 'v1', 'hola', { crear: true }));
+  });
+  test('formato antiguo: sin seguirse no se puede, y la hora es la del servidor', async () => {
+    const db = como('ana');
+    await assertFails(updateDoc(doc(db, 'chats/ana_beto'), { lastText: 'x', lastFrom: 'ana', lastAt: fijo }));
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'users/beto/following/ana')));
+    await assertFails(updateDoc(doc(db, 'chats/ana_beto'), { lastText: 'x', lastFrom: 'ana', lastAt: serverTimestamp() }));
   });
 });

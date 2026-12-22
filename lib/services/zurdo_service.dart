@@ -1114,6 +1114,17 @@ class ZurdoService {
       .snapshots()
       .map((s) => s.docs.map(Message.fromDoc).toList());
 
+  /// Vista previa de un mensaje en la lista de chats: hasta 100 caracteres, o 97 más
+  /// «...» sin partir un emoji. Las reglas de Firestore comprueban que coincida con el
+  /// mensaje, y la función vistaPreviaAlCambiarChat la calcula igual.
+  static String resumenDeMensaje(String linea) {
+    if (linea.length <= 100) return linea;
+    var corte = 97;
+    final u = linea.codeUnitAt(corte - 1);
+    if (u >= 0xD800 && u <= 0xDBFF) corte--; // no dejar medio emoji
+    return '${linea.substring(0, corte)}...';
+  }
+
   /// Envía un mensaje con texto, con una foto o con las dos cosas.
   Future<void> sendMessage(String otherId, String text, {XFile? image}) async {
     final escrito = text.trim();
@@ -1126,7 +1137,7 @@ class ZurdoService {
     final msgRef = chatRef.collection('messages').doc();
     // En la lista de conversaciones, las fotos se distinguen por la cámara.
     final linea = image != null && escrito.isNotEmpty ? '📷 $t' : t;
-    final resumen = linea.length > 100 ? '${linea.substring(0, 97)}...' : linea;
+    final resumen = resumenDeMensaje(linea);
     final fotoRef = image == null ? null : _storage.ref('chats/$me/${chatRef.id}/${msgRef.id}');
     var enviado = false;
     try {
@@ -1138,6 +1149,7 @@ class ZurdoService {
             'lastText': resumen,
             'lastFrom': me,
             'lastAt': FieldValue.serverTimestamp(),
+            'lastMessageId': msgRef.id,
             'readAt.$me': FieldValue.serverTimestamp(),
           });
         } else {
@@ -1146,6 +1158,7 @@ class ZurdoService {
             'lastText': resumen,
             'lastFrom': me,
             'lastAt': FieldValue.serverTimestamp(),
+            'lastMessageId': msgRef.id,
             'readAt': {me: FieldValue.serverTimestamp()},
           });
         }
@@ -1190,7 +1203,12 @@ class ZurdoService {
     final chatRef = _chats.doc(chatId);
     final msgRef = chatRef.collection('messages').doc(message.id);
     final ultimo = await chatRef.collection('messages').orderBy('createdAt', descending: true).limit(1).get();
-    final eraElUltimo = ultimo.docs.isNotEmpty && ultimo.docs.first.id == message.id;
+    final ultimoDelChat = (await chatRef.get()).data()?['lastMessageId'] as String?;
+    // Si el chat dice que el último es otro (lo envió una versión antigua y aún no se ha
+    // corregido), las reglas no dejarían tocar la vista previa: la arregla la función.
+    final eraElUltimo = ultimo.docs.isNotEmpty &&
+        ultimo.docs.first.id == message.id &&
+        (ultimoDelChat == null || ultimoDelChat == message.id);
     final batch = _db.batch();
     // set() sin merge sustituye el documento entero: el texto y la URL de la foto
     // desaparecen. Remitente y fecha se copian tal cual (las reglas lo comprueban).
@@ -1203,7 +1221,9 @@ class ZurdoService {
       'eliminado': true,
       'eliminadoEn': FieldValue.serverTimestamp(),
     });
-    if (eraElUltimo) batch.update(chatRef, {'lastText': Message.textoEliminado});
+    if (eraElUltimo) {
+      batch.update(chatRef, {'lastText': Message.textoEliminado, 'lastMessageId': message.id});
+    }
     await batch.commit();
   }
 

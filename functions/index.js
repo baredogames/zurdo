@@ -15,7 +15,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver } from 'livekit-server-sdk';
@@ -415,7 +415,7 @@ export const revisarEspacios = onSchedule(
 // nada. No pueden entrar en bucle: escriben quote.text (no text) en otras
 // publicaciones, así que el disparador que provocan sale en la primera comprobación.
 
-const REGION_FIRESTORE = '__REGION_FIRESTORE__';
+const REGION_FIRESTORE = 'europe-west1';
 const MAX_TEXTO_CITA = 500; // Igual que en ZurdoService.repost (_recortar).
 const MAX_TEXTO_AVISO = 120; // Igual que en ZurdoService._notify.
 
@@ -510,5 +510,68 @@ export const copiasAlEditarComentario = onDocumentUpdated(
 
     await escritor.close();
     logger.info(`Comentario ${postId}/${commentId} editado: ${citas.length} citas actualizadas`);
+  },
+);
+
+// ── Vista previa de los chats ──────────────────────────────────────────────
+// La lista de chats muestra el último mensaje (lastText, lastFrom, lastMessageId).
+// Desde la 1.11.0 las reglas exigen que coincida con el mensaje que se crea o se
+// elimina en la misma operación. Las versiones anteriores no envían lastMessageId y
+// las reglas las aceptan sin comprobarlo (fase 1): estas funciones dejan la vista
+// previa como debe estar. Solo escriben si algo no coincide, así que no hay bucle:
+// tras su propia escritura, la siguiente ejecución ya lo encuentra todo bien.
+
+const SOLO_FOTO = '📷 Foto';
+const MENSAJE_ELIMINADO = 'Mensaje eliminado';
+
+// Igual que ZurdoService.resumenDeMensaje en la app (unidades UTF-16, como Dart).
+function resumenDeMensaje(linea) {
+  if (linea.length <= 100) return linea;
+  let corte = 97;
+  const u = linea.charCodeAt(corte - 1);
+  if (u >= 0xd800 && u <= 0xdbff) corte--;
+  return `${linea.substring(0, corte)}...`;
+}
+
+function previaDeMensaje(m) {
+  if (m.eliminado === true) return MENSAJE_ELIMINADO;
+  const texto = m.text ?? '';
+  return resumenDeMensaje(m.imageUrl && texto !== SOLO_FOTO ? `📷 ${texto}` : texto);
+}
+
+async function repararVistaPrevia(chatId) {
+  const chatRef = db.doc(`chats/${chatId}`);
+  await db.runTransaction(async (tx) => {
+    const chat = await tx.get(chatRef);
+    if (!chat.exists) return;
+    const ultimos = await tx.get(chatRef.collection('messages').orderBy('createdAt', 'desc').limit(1));
+    const c = chat.data();
+    if (ultimos.empty) {
+      if ((c.lastText ?? '') !== '') tx.update(chatRef, { lastText: '' });
+      return;
+    }
+    const m = ultimos.docs[0];
+    const esperado = { lastText: previaDeMensaje(m.data()), lastFrom: m.data().from, lastMessageId: m.id };
+    if (Object.entries(esperado).every(([k, v]) => c[k] === v)) return;
+    tx.update(chatRef, esperado);
+    logger.info(`Vista previa del chat ${chatId} corregida`);
+  });
+}
+
+// Cada mensaje que se crea, se elimina para todos o se borra.
+export const vistaPreviaAlCambiarMensaje = onDocumentWritten(
+  { document: 'chats/{chatId}/messages/{messageId}', region: REGION_FIRESTORE },
+  (event) => repararVistaPrevia(event.params.chatId),
+);
+
+// Cambios de la vista previa hechos a mano (no al marcar como leído).
+export const vistaPreviaAlCambiarChat = onDocumentWritten(
+  { document: 'chats/{chatId}', region: REGION_FIRESTORE },
+  async (event) => {
+    const antes = event.data?.before.data();
+    const despues = event.data?.after.data();
+    if (!despues) return;
+    if (antes && ['lastText', 'lastFrom', 'lastMessageId'].every((k) => antes[k] === despues[k])) return;
+    await repararVistaPrevia(event.params.chatId);
   },
 );

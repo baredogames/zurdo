@@ -275,35 +275,87 @@ service cloud.firestore {
         return request.resource.data.readAt.diff(resource.data.get('readAt', {}))
           .affectedKeys().hasOnly([request.auth.uid]);
       }
+      function mensaje(id) {
+        return /databases/$(database)/documents/chats/$(chatId)/messages/$(id);
+      }
+      // t es la vista previa que la app genera para la línea l: igual, o recortada a
+      // 97 caracteres (96 si el 97 parte un emoji) más «...». Como en Dart, size() y
+      // [a:b] cuentan unidades UTF-16.
+      function recorte(l, t) {
+        return t == l
+          || (l.size() > 100 && (t == l[0:97] + '...' || t == l[0:96] + '...'));
+      }
+      // Vista previa del mensaje m: su texto, o «📷 texto» si lleva foto.
+      function previaDe(m, t) {
+        return recorte(m.text, t) || ('imageUrl' in m && recorte('📷 ' + m.text, t));
+      }
+      // App 1.11.0 o posterior: la vista previa nombra (lastMessageId) un mensaje mío que
+      // se crea en esta misma operación, y coincide con él.
+      function previaDeMensajeNuevo() {
+        let d = request.resource.data;
+        let m = getAfter(mensaje(d.lastMessageId)).data;
+        return d.lastMessageId is string
+          && !exists(mensaje(d.lastMessageId))
+          && m.from == request.auth.uid
+          && m.createdAt == request.time
+          && d.lastAt == request.time
+          && previaDe(m, d.lastText);
+      }
+      // El mensaje id es mío y lo elimino para todos en esta misma operación.
+      function eliminoAhora(id) {
+        let antes = get(mensaje(id)).data;
+        return antes.from == request.auth.uid
+          && antes.get('eliminado', false) != true
+          && getAfter(mensaje(id)).data.get('eliminado', false) == true;
+      }
 
       allow get: if miembro();
       allow list: if signedIn() && request.auth.uid in resource.data.members;
       allow create: if miembro() && verificado()
         && partes().size() == 2
         && partes()[0] < partes()[1]
-        && request.resource.data.keys().hasOnly(['members', 'lastText', 'lastFrom', 'lastAt', 'readAt'])
+        && request.resource.data.keys().hasOnly(['members', 'lastText', 'lastFrom', 'lastAt', 'readAt', 'lastMessageId'])
         && request.resource.data.members == partes()
         && request.resource.data.lastFrom == request.auth.uid
         && request.resource.data.lastText is string
         && request.resource.data.lastText.size() <= 200
         && request.resource.data.readAt is map
         && request.resource.data.readAt.keys().hasOnly([request.auth.uid])
-        && mutuos(request.auth.uid, otro());
+        && mutuos(request.auth.uid, otro())
+        // Sin lastMessageId: versiones anteriores a la 1.11.0 (ver «update»).
+        && (!('lastMessageId' in request.resource.data) || previaDeMensajeNuevo());
       allow update: if miembro() && (
-        // Nuevo mensaje: actualiza el resumen
-        (onlyChanged(['lastText', 'lastFrom', 'lastAt', 'readAt'])
+        // Mensaje nuevo (app 1.11.0 o posterior): la vista previa es la de ese mensaje.
+        (onlyChanged(['lastText', 'lastFrom', 'lastAt', 'readAt', 'lastMessageId'])
+          && request.resource.data.get('lastMessageId', null) != resource.data.get('lastMessageId', null)
           && verificado()
           && request.resource.data.lastFrom == request.auth.uid
+          && soloMiLectura()
+          && mutuos(request.auth.uid, otro())
+          && previaDeMensajeNuevo())
+        // FASE 1, provisional: mensaje nuevo desde versiones anteriores a la 1.11.0, que
+        // no envían lastMessageId. Aquí la vista previa no se puede comprobar; la función
+        // vistaPreviaAlCambiarChat la corrige si no coincide con el último mensaje.
+        // FASE 2: borrar esta rama cuando ya nadie use esas versiones.
+        || (onlyChanged(['lastText', 'lastFrom', 'lastAt', 'readAt'])
+          && verificado()
+          && request.resource.data.lastFrom == request.auth.uid
+          && request.resource.data.lastAt == request.time
           && request.resource.data.lastText is string
           && request.resource.data.lastText.size() <= 200
           && soloMiLectura()
           && mutuos(request.auth.uid, otro()))
         // Marcar como leída
         || (onlyChanged(['readAt']) && soloMiLectura())
-        // Quien envió el último mensaje lo ha eliminado: la vista previa lo dice.
-        || (onlyChanged(['lastText'])
+        // Quien envió el último mensaje lo elimina para todos en esta misma operación:
+        // la vista previa lo dice. Si el chat ya sabe cuál es el último, tiene que ser ese.
+        || (onlyChanged(['lastText', 'lastMessageId'])
           && resource.data.lastFrom == request.auth.uid
-          && request.resource.data.lastText == 'Mensaje eliminado')
+          && request.resource.data.lastText == 'Mensaje eliminado'
+          && request.resource.data.lastMessageId is string
+          && resource.data.get('lastMessageId', request.resource.data.lastMessageId)
+               == request.resource.data.lastMessageId
+          && eliminoAhora(request.resource.data.lastMessageId))
       );
       // Al borrar la cuenta se borra la conversación
       allow delete: if miembro();
