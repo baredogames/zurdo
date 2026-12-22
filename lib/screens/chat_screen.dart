@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/chat.dart';
@@ -47,6 +48,70 @@ class _ChatScreenState extends State<ChatScreen> {
     _chatSub?.cancel();
     _text.dispose();
     super.dispose();
+  }
+
+  /// Opciones de un mensaje: pulsación larga en el móvil, o clic derecho en la web.
+  Future<void> _opciones(Message m, {required bool mine}) async {
+    final texto = m.visibleText;
+    if (!mine && texto.isEmpty) return;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (texto.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: const Text('Copiar texto'),
+              onTap: () => Navigator.pop(ctx, 'copiar'),
+            ),
+          if (mine)
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: ZColors.rojo),
+              title: Text('Eliminar para todos', style: TextStyle(color: ZColors.rojo)),
+              onTap: () => Navigator.pop(ctx, 'eliminar'),
+            ),
+        ]),
+      ),
+    );
+    if (!mounted) return;
+    if (v == 'copiar') {
+      await Clipboard.setData(ClipboardData(text: texto));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Texto copiado')));
+      }
+    } else if (v == 'eliminar') {
+      await _eliminar(m);
+    }
+  }
+
+  Future<void> _eliminar(Message m) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Eliminar para todos?'),
+        content: const Text('El mensaje desaparecerá también para la otra persona. '
+            'En su lugar se verá «Mensaje eliminado». No se puede deshacer.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: ZColors.rojo),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _service.deleteMessageForAll(_chatId, m);
+    } catch (e) {
+      debugPrint('Chat: no se pudo eliminar el mensaje: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No se pudo eliminar el mensaje. Inténtalo de nuevo.')));
+      }
+    }
   }
 
   Future<void> _elegirFoto() async {
@@ -145,7 +210,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 reverse: true,
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 itemCount: list.length,
-                itemBuilder: (_, i) => _Burbuja(message: list[i], mine: list[i].from == me),
+                itemBuilder: (_, i) => _Burbuja(
+                  message: list[i],
+                  mine: list[i].from == me,
+                  onOpciones: list[i].eliminado ? null : () => _opciones(list[i], mine: list[i].from == me),
+                ),
               );
             },
           ),
@@ -262,18 +331,26 @@ class _Aviso extends StatelessWidget {
 }
 
 class _Burbuja extends StatelessWidget {
-  const _Burbuja({required this.message, required this.mine});
+  const _Burbuja({required this.message, required this.mine, this.onOpciones});
   final Message message;
   final bool mine;
+
+  /// Abre las opciones del mensaje (null si no tiene: p. ej. ya eliminado).
+  final VoidCallback? onOpciones;
 
   @override
   Widget build(BuildContext context) {
     final ancho = MediaQuery.sizeOf(context).width * 0.75;
+    if (message.eliminado) return _eliminado(ancho);
     final foto = message.imageUrl;
     final texto = message.visibleText;
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
+      child: GestureDetector(
+        // Pulsación larga en el móvil; clic derecho en la web y el escritorio.
+        onLongPress: onOpciones,
+        onSecondaryTap: onOpciones,
+        child: Container(
         constraints: BoxConstraints(maxWidth: ancho),
         margin: const EdgeInsets.symmetric(vertical: 3),
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
@@ -294,8 +371,10 @@ class _Burbuja extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: _FotoMensaje(url: foto),
               ),
+            // Texto normal (no seleccionable) para que la pulsación larga abra el
+            // menú; «Copiar texto» está en ese menú.
             if (texto.isNotEmpty)
-              SelectableText(texto,
+              Text(texto,
                   style:
                       TextStyle(fontSize: 15, height: 1.3, color: mine ? Colors.white : ZColors.tinta)),
             const SizedBox(height: 2),
@@ -303,9 +382,37 @@ class _Burbuja extends StatelessWidget {
                 style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : ZColors.gris)),
           ],
         ),
+        ),
       ),
     );
   }
+
+  /// Hueco de un mensaje eliminado: igual para las dos personas, sin color de remitente.
+  Widget _eliminado(double ancho) => Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          constraints: BoxConstraints(maxWidth: ancho),
+          margin: const EdgeInsets.symmetric(vertical: 3),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+          decoration: BoxDecoration(
+            border: Border.all(color: ZColors.linea),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.block, size: 15, color: ZColors.gris),
+                const SizedBox(width: 6),
+                Text(Message.textoEliminado,
+                    style: TextStyle(fontSize: 14, fontStyle: FontStyle.italic, color: ZColors.gris)),
+              ]),
+              const SizedBox(height: 2),
+              Text(timeAgo(message.createdAt), style: TextStyle(fontSize: 11, color: ZColors.gris)),
+            ],
+          ),
+        ),
+      );
 }
 
 /// Foto dentro de un mensaje. Al tocarla se abre a pantalla completa.

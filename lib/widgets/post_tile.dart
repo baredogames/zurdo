@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../models/comment.dart';
 import '../models/post.dart';
 import 'acepto_normas.dart' show abrirWeb;
+import 'editar_texto.dart';
 import '../screens/post_screen.dart';
 import '../screens/profile_screen.dart';
 import '../services/exportar.dart';
@@ -436,7 +437,8 @@ class PostTile extends StatelessWidget {
                     ...[const SizedBox(width: 3), const VerifiedBadge()],
                   const SizedBox(width: 6),
                   Flexible(
-                    child: Text('@${post.authorHandle} · ${timeAgo(post.createdAt)}',
+                    child: Text(
+                        '@${post.authorHandle} · ${timeAgo(post.createdAt)}${post.editado ? ' · Editado' : ''}',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: ZColors.gris)),
                   ),
@@ -516,7 +518,20 @@ class PostTile extends StatelessWidget {
                     icon: Icon(Icons.more_horiz, color: ZColors.gris),
                     tooltip: 'Más opciones',
                     onSelected: (v) async {
-                      if (v == 'borrar') {
+                      if (v == 'editar') {
+                        await editarTexto(
+                          context,
+                          titulo: 'Editar publicación',
+                          inicial: post.text,
+                          maxChars: service.maxCharsPublicar,
+                          // Con foto, vídeo, enlace o cita, el texto puede quedar vacío.
+                          puedeQuedarVacio: post.imageUrls.isNotEmpty ||
+                              post.videoUrl != null ||
+                              post.link != null ||
+                              post.quote != null,
+                          guardar: (t) => service.editPost(post, t),
+                        );
+                      } else if (v == 'borrar') {
                         await service.deletePost(post.id);
                         if (!openOnTap && context.mounted) Navigator.of(context).pop();
                       } else if (v == 'fijar' || v == 'desfijar') {
@@ -549,6 +564,9 @@ class PostTile extends StatelessWidget {
                           value: showPinned ? 'desfijar' : 'fijar',
                           child: Text(showPinned ? 'Desfijar' : 'Fijar arriba para todos'),
                         ),
+                      // Un «compartido» sin texto propio no tiene nada que editar.
+                      if (mine && !post.isPlainRepost)
+                        const PopupMenuItem(value: 'editar', child: Text('Editar')),
                       if (mine) const PopupMenuItem(value: 'borrar', child: Text('Borrar')),
                       if (!mine) const PopupMenuItem(value: 'denunciar', child: Text('Denunciar')),
                       if (!mine)

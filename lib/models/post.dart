@@ -70,6 +70,7 @@ class Post {
     this.official = false,
     this.verified = false,
     this.quote,
+    this.editedAt,
   });
 
   final String id;
@@ -102,6 +103,10 @@ class Post {
   /// Publicación o comentario que se comparte (como un retweet). Con texto propio, es una cita.
   final Quote? quote;
 
+  /// Última vez que el autor editó el texto (null si nunca se ha editado).
+  final DateTime? editedAt;
+  bool get editado => editedAt != null;
+
   /// Compartido sin añadir nada: solo muestra lo original.
   bool get isPlainRepost => quote != null && text.isEmpty && imageUrls.isEmpty && videoUrl == null && link == null;
 
@@ -124,6 +129,9 @@ class Post {
       official: d['official'] as bool? ?? false,
       verified: d['verified'] as bool? ?? false,
       quote: Quote.fromMap(d['quote']),
+      // Recién editado, editedAt llega null hasta que el servidor pone la hora;
+      // si el campo ya existe, se da por editado.
+      editedAt: d.containsKey('editedAt') ? (d['editedAt'] as Timestamp?)?.toDate() ?? DateTime.now() : null,
     );
   }
 }

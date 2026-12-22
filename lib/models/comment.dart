@@ -12,6 +12,7 @@ class Comment {
     this.replyToId,
     this.replyToHandle,
     this.likeCount = 0,
+    this.editedAt,
   });
 
   final String id;
@@ -27,6 +28,10 @@ class Comment {
   final String? replyToHandle;
   final int likeCount;
 
+  /// Última vez que el autor editó el texto (null si nunca se ha editado).
+  final DateTime? editedAt;
+  bool get editado => editedAt != null;
+
   factory Comment.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
     return Comment(
@@ -40,6 +45,7 @@ class Comment {
       replyToId: d['replyToId'] as String?,
       replyToHandle: d['replyToHandle'] as String?,
       likeCount: (d['likeCount'] as num?)?.toInt() ?? 0,
+      editedAt: d.containsKey('editedAt') ? (d['editedAt'] as Timestamp?)?.toDate() ?? DateTime.now() : null,
     );
   }
 }
