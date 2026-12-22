@@ -110,6 +110,13 @@ describe('Editar publicaciones y citas', () => {
     await assertSucceeds(editar(como('zurdo'), 'posts/pZurdo', 'a'.repeat(5000)));
     await assertFails(editar(como('zurdo'), 'posts/pZurdo', 'a'.repeat(5001)));
   });
+  test('@zurdo edita un post largo (más de 300) y una cuenta normal no puede pasar de 280', async () => {
+    await env.withSecurityRulesDisabled((ctx) =>
+      updateDoc(doc(ctx.firestore(), 'posts/pZurdo'), { text: 'z'.repeat(2000) }));
+    await assertSucceeds(editar(como('zurdo'), 'posts/pZurdo', 'z'.repeat(1800) + ' editado'));
+    await assertSucceeds(editar(como('zurdo'), 'posts/pZurdo', 'z'.repeat(301)));
+    await assertFails(editar(como('ana'), 'posts/p1', 'a'.repeat(301)));
+  });
   test('vacía solo si lleva foto, vídeo, enlace o cita', async () => {
     await assertFails(editar(como('ana'), 'posts/p1', ''));
     await assertSucceeds(editar(como('ana'), 'posts/pFoto', ''));
