@@ -15,6 +15,9 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocs,
+  collection,
+  collectionGroup,
   increment,
   serverTimestamp,
   setDoc,
@@ -168,6 +171,77 @@ describe('Editar las fotos de una publicación', () => {
     assertFails(fotos('ana', 'pVideo', [nueva('1', { post: 'pVideo' })])));
   test('no se cuela otro cambio con las fotos', () =>
     assertFails(fotos('ana', 'pFoto', [nueva('1_0')], { likeCount: 50 })));
+});
+
+describe('Encuestas', () => {
+  const publicar = (encuesta, extra = {}) => setDoc(doc(como('ana'), 'posts/nueva'), {
+    authorId: 'ana', authorName: 'ana', authorHandle: 'ana', text: '¿Café o té?', likeCount: 0,
+    createdAt: serverTimestamp(), encuesta, ...extra,
+  });
+  const buena = { opciones: ['Café', 'Té'], dias: 3 };
+  beforeEach(() => env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'posts/enc'), {
+      authorId: 'ana', authorName: 'ana', authorHandle: 'ana', text: '¿Café o té?', likeCount: 0,
+      createdAt: antiguo, encuesta: buena,
+    });
+    await setDoc(doc(db, 'posts/enc/votos/beto'), { uid: 'beto', opcion: 1 });
+    await setDoc(doc(db, 'posts/enc/encuesta/resultado'), { votos: [0, 1] });
+  }));
+
+  test('publicar con 2 y con 4 opciones', async () => {
+    await assertSucceeds(publicar(buena));
+    await assertSucceeds(deleteDoc(doc(como('ana'), 'posts/nueva')));
+    await assertSucceeds(publicar({ opciones: ['a', 'b', 'c', 'd'], dias: 7 }));
+  });
+  test('una publicación sin encuesta sigue igual', () => assertSucceeds(setDoc(doc(como('ana'), 'posts/nueva'), {
+    authorId: 'ana', authorName: 'ana', authorHandle: 'ana', text: 'hola', likeCount: 0, createdAt: serverTimestamp(),
+  })));
+  test('opciones o duración no válidas', async () => {
+    await assertFails(publicar({ opciones: ['a'], dias: 1 }));
+    await assertFails(publicar({ opciones: ['a', 'b', 'c', 'd', 'e'], dias: 1 }));
+    await assertFails(publicar({ opciones: ['a', ''], dias: 1 }));
+    await assertFails(publicar({ opciones: ['a', 'b', 7], dias: 1 }));
+    await assertFails(publicar({ opciones: ['a', 'b'.repeat(51)], dias: 1 }));
+    await assertFails(publicar({ opciones: ['a', 'b'], dias: 30 }));
+    await assertFails(publicar({ ...buena, votos: [99, 0] }));
+  });
+  test('hace falta pregunta y la hora del servidor', async () => {
+    await assertFails(publicar(buena, { text: '' }));
+    await assertFails(publicar(buena, { createdAt: fijo }));
+  });
+  test('no se puede cambiar ni quitar la encuesta, ni la pregunta', async () => {
+    const ref = doc(como('ana'), 'posts/enc');
+    await assertFails(updateDoc(ref, { 'encuesta.dias': 7 }));
+    await assertFails(updateDoc(ref, { encuesta: deleteField() }));
+    await assertFails(editar(como('ana'), 'posts/enc', 'otra pregunta'));
+    await assertFails(updateDoc(doc(como('ana'), 'posts/p1'), { text: 'x', editedAt: serverTimestamp(), encuesta: buena }));
+  });
+  test('cada uno lee solo su voto; ni el autor ni @zurdo ven los demás', async () => {
+    await assertSucceeds(getDoc(doc(como('beto'), 'posts/enc/votos/beto')));
+    await assertSucceeds(getDoc(doc(como('ana'), 'posts/enc/votos/ana')));
+    for (const uid of ['ana', 'zurdo']) {
+      await assertFails(getDoc(doc(como(uid), 'posts/enc/votos/beto')));
+      await assertFails(getDocs(collection(como(uid), 'posts/enc/votos')));
+    }
+    await assertFails(getDocs(collection(como('beto'), 'posts/enc/votos')));
+    await assertFails(getDocs(collectionGroup(como('ana'), 'votos')));
+  });
+  test('nadie vota ni toca el recuento desde la app', async () => {
+    await assertFails(setDoc(doc(como('ana'), 'posts/enc/votos/ana'), { uid: 'ana', opcion: 0 }));
+    await assertFails(setDoc(doc(como('beto'), 'posts/enc/votos/beto'), { uid: 'beto', opcion: 0 }));
+    await assertFails(deleteDoc(doc(como('beto'), 'posts/enc/votos/beto')));
+    await assertFails(setDoc(doc(como('ana'), 'posts/enc/encuesta/resultado'), { votos: [50, 0] }));
+    await assertSucceeds(getDoc(doc(como('ana'), 'posts/enc/encuesta/resultado')));
+  });
+  test('«me gusta» y borrar siguen funcionando con encuesta', async () => {
+    const db = como('beto');
+    const b = writeBatch(db);
+    b.set(doc(db, 'posts/enc/likes/beto'), {});
+    b.update(doc(db, 'posts/enc'), { likeCount: increment(1) });
+    await assertSucceeds(b.commit());
+    await assertSucceeds(deleteDoc(doc(como('ana'), 'posts/enc')));
+  });
 });
 
 describe('Editar comentarios y respuestas', () => {

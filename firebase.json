@@ -17,6 +17,12 @@
       ]
     }
   ],
+  "emulators": {
+    "auth": { "port": 9099 },
+    "firestore": { "port": 8080 },
+    "functions": { "port": 5001 },
+    "storage": { "port": 9199 }
+  },
   "hosting": {
     "public": "build/web",
     "predeploy": ["node tool/comprobar_build_web.js"],

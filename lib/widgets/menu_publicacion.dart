@@ -51,8 +51,9 @@ class MenuPublicacion extends StatelessWidget {
               value: fijada ? 'desfijar' : 'fijar',
               child: Text(fijada ? 'Desfijar' : 'Fijar arriba para todos'),
             ),
-          // Un «compartido» sin texto propio no tiene nada que editar.
-          if (mia && !post.isPlainRepost) const PopupMenuItem(value: 'editar', child: Text('Editar')),
+          // Un «compartido» sin texto propio no tiene nada que editar, y una encuesta no
+          // se puede cambiar una vez publicada (tampoco su pregunta).
+          if (mia && !post.isPlainRepost && post.encuesta == null) const PopupMenuItem(value: 'editar', child: Text('Editar')),
           if (mia) const PopupMenuItem(value: 'borrar', child: Text('Borrar')),
           if (!mia) const PopupMenuItem(value: 'denunciar', child: Text('Denunciar')),
           if (!mia) PopupMenuItem(value: 'bloquear', child: Text('Bloquear a @${post.authorHandle}')),

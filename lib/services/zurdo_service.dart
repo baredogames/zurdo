@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models/chat.dart';
 import '../models/comment.dart';
+import '../models/encuesta.dart';
 import '../models/foto_publicacion.dart';
 import '../models/notification.dart';
 import '../models/post.dart';
@@ -837,6 +838,7 @@ class ZurdoService {
     String? link,
     String? linkCredit,
     Quote? quote,
+    EncuestaNueva? encuesta,
   }) async {
     final t = text.trim();
     // Si no se añadió enlace aparte, usamos el primero que haya en el texto.
@@ -849,6 +851,10 @@ class ZurdoService {
     if (images.length > maxImages) throw ZurdoException('Máximo $maxImages fotos');
     if (video != null && images.isNotEmpty) throw ZurdoException('Pon fotos o un vídeo, no las dos cosas');
     if (credit.length > 80) throw ZurdoException('El autor original es demasiado largo');
+    if (encuesta != null) {
+      if (t.isEmpty) throw ZurdoException('Escribe la pregunta de la encuesta');
+      if (encuesta.error case final e?) throw ZurdoException(e);
+    }
     final me = (await _users.doc(uid).get()).data();
     if (me == null) throw ZurdoException('No se encontró tu perfil');
 
@@ -874,6 +880,7 @@ class ZurdoService {
         if (me['official'] == true) 'official': true,
         if (me['official'] != true && isVerified(me)) 'verified': true,
         if (quote != null) 'quote': quote.toMap(),
+        if (encuesta != null) 'encuesta': encuesta.toMap(),
       });
     } catch (_) {
       await _deleteFolder(_storage.ref('posts/$uid/${ref.id}'));
@@ -923,6 +930,7 @@ class ZurdoService {
   /// (copiasAlEditarPost), que después borra de Storage las fotos que ya nadie usa.
   Future<void> editPost(Post post, String text, {List<FotoPublicacion>? fotos}) async {
     if (post.authorId != uid) throw ZurdoException('Solo puedes editar tus publicaciones');
+    if (post.encuesta != null) throw ZurdoException('Una publicación con encuesta no se puede editar');
     final t = text.trim();
     if (t.length > maxCharsPublicar) throw ZurdoException('Máximo $maxCharsPublicar caracteres');
     final cambianFotos = fotos != null && !listEquals([for (final f in fotos) f.url], post.imageUrls);

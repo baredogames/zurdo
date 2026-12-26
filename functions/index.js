@@ -13,10 +13,11 @@
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
+import * as v1 from 'firebase-functions/v1';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onDocumentDeleted, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver } from 'livekit-server-sdk';
@@ -579,6 +580,89 @@ export const copiasAlEditarComentario = onDocumentUpdated(
     logger.info(`Comentario ${postId}/${commentId} editado: ${citas.length} citas actualizadas`);
   },
 );
+
+// ===========================================================================
+// Encuestas
+// ===========================================================================
+//
+// La encuesta (opciones y días) va en la publicación y no cambia. Aquí se guarda cada
+// voto en posts/{id}/votos/{uid}, que solo puede leer su dueño, y el recuento en
+// posts/{id}/encuesta/resultado. El recuento no está en la publicación para que cada
+// voto no la vuelva a mandar a todos los que la tienen en pantalla.
+
+const DIA_MS = 24 * 60 * 60 * 1000;
+// Misma fecha que en firestore.rules (verificado) y en la app (kVerificacionDesde).
+const VERIFICACION_DESDE = Date.UTC(2026, 11, 12, 15);
+
+/** Igual que verificado() en firestore.rules: sin correo verificado no se vota. */
+async function exigirVerificado(request) {
+  const t = request.auth.token;
+  if (t.email_verified === true || t.firebase?.sign_in_provider !== 'password') return;
+  const creada = (await db.doc(`users/${request.auth.uid}`).get()).data()?.createdAt?.toMillis?.();
+  if (!(creada < VERIFICACION_DESDE)) {
+    throw new HttpsError('permission-denied', 'Verifica tu correo para poder votar');
+  }
+}
+
+export const votarEncuesta = onCall(async (request) => {
+  const uid = exigirSesion(request);
+  const postId = request.data?.postId;
+  const opcion = request.data?.opcion;
+  if (typeof postId !== 'string' || !postId || postId.includes('/')) {
+    throw new HttpsError('invalid-argument', 'Falta la encuesta');
+  }
+  await exigirVerificado(request);
+
+  const post = db.doc(`posts/${postId}`);
+  const voto = post.collection('votos').doc(uid);
+  const resultado = post.collection('encuesta').doc('resultado');
+  // En la transacción, dos votos a la vez (o el mismo dos veces) no se pisan.
+  return db.runTransaction(async (tx) => {
+    const [p, v, r] = await tx.getAll(post, voto, resultado);
+    const encuesta = p.data()?.encuesta;
+    if (!encuesta) throw new HttpsError('not-found', 'Esa encuesta ya no existe');
+    const n = encuesta.opciones.length;
+    if (!Number.isInteger(opcion) || opcion < 0 || opcion >= n) {
+      throw new HttpsError('invalid-argument', 'Esa opción no existe');
+    }
+    if (v.exists) throw new HttpsError('already-exists', 'Ya has votado en esta encuesta');
+    if (Date.now() >= p.data().createdAt.toMillis() + encuesta.dias * DIA_MS) {
+      throw new HttpsError('deadline-exceeded', 'La encuesta ha terminado');
+    }
+    const votos = Array.from({ length: n }, (_, i) => r.data()?.votos?.[i] ?? 0);
+    votos[opcion] += 1;
+    // Sin fecha: el voto no guarda nada más que lo necesario. `uid` sirve para borrarlo
+    // si la persona elimina su cuenta.
+    tx.create(voto, { uid, opcion });
+    tx.set(resultado, { votos });
+    return { votos };
+  });
+});
+
+/** Al borrar una publicación con encuesta (desde la app o al borrar la cuenta), sus votos. */
+export const borrarEncuesta = onDocumentDeleted(
+  { document: 'posts/{postId}', region: REGION_FIRESTORE },
+  async (event) => {
+    if (!event.data?.data()?.encuesta) return;
+    const post = event.data.ref;
+    await Promise.all([
+      db.recursiveDelete(post.collection('votos')),
+      db.recursiveDelete(post.collection('encuesta')),
+    ]);
+  },
+);
+
+/**
+ * Al eliminar una cuenta se borra qué votó; el recuento se queda igual. Se espera a que
+ * desaparezca de Firebase Auth, y no solo su perfil: si no, borrando y volviendo a crear
+ * el perfil se podría votar dos veces.
+ */
+export const borrarVotosDeCuenta = v1.region(REGION_FIRESTORE).auth.user().onDelete(async (user) => {
+  const votos = await db.collectionGroup('votos').where('uid', '==', user.uid).get();
+  const escritor = db.bulkWriter();
+  for (const v of votos.docs) escritor.delete(v.ref);
+  await escritor.close();
+});
 
 // ── Vista previa de los chats ──────────────────────────────────────────────
 // La lista de chats muestra el último mensaje (lastText, lastFrom, lastMessageId).
