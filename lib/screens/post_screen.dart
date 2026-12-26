@@ -5,6 +5,7 @@ import '../models/post.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/editar_texto.dart';
+import '../widgets/insignias.dart';
 import '../widgets/post_tile.dart';
 import 'profile_screen.dart';
 
@@ -272,6 +273,7 @@ class _CommentTile extends StatelessWidget {
                 child: Text(comment.authorName,
                     overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
               ),
+              InsigniaDeUsuario(userId: comment.authorId),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(

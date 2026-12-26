@@ -244,6 +244,39 @@ describe('Encuestas', () => {
   });
 });
 
+describe('Insignias', () => {
+  const perfil = (uid, extra = {}) => setDoc(doc(como(uid), 'users', uid), {
+    name: uid, handle: uid, bio: '', followers: 0, following: 0, createdAt: serverTimestamp(), ...extra,
+  });
+  test('registrarse sigue funcionando, pero sin darse insignias', async () => {
+    await assertFails(perfil('nueva', { insignias: ['pionero'] }));
+    await assertFails(perfil('nueva', { nuevoHasta: fijo }));
+    await assertSucceeds(perfil('nueva'));
+  });
+  test('nadie se da ni da insignias, tampoco @zurdo desde la app', async () => {
+    for (const uid of ['ana', 'beto', 'zurdo']) {
+      await assertFails(updateDoc(doc(como(uid), 'users/ana'), { insignias: ['colaborador'] }));
+      await assertFails(updateDoc(doc(como(uid), 'users/ana'), { nuevoHasta: fijo }));
+    }
+    await assertFails(updateDoc(doc(como('ana'), 'users/ana'), { bio: 'x', insignias: ['popular'] }));
+  });
+  test('ocultarlas: solo cada uno las suyas, y solo sí o no', async () => {
+    await assertSucceeds(updateDoc(doc(como('ana'), 'users/ana'), { ocultarInsignias: true }));
+    await assertSucceeds(updateDoc(doc(como('ana'), 'users/ana'), { ocultarInsignias: false }));
+    await assertFails(updateDoc(doc(como('ana'), 'users/ana'), { ocultarInsignias: 'sí' }));
+    await assertFails(updateDoc(doc(como('beto'), 'users/ana'), { ocultarInsignias: true }));
+  });
+  test('con insignias se sigue editando el perfil', async () => {
+    await env.withSecurityRulesDisabled((ctx) =>
+      updateDoc(doc(ctx.firestore(), 'users/ana'), { insignias: ['pionero'], nuevoHasta: fijo }));
+    await assertSucceeds(updateDoc(doc(como('ana'), 'users/ana'), { name: 'Ana', bio: 'hola' }));
+  });
+  test('el registro de pioneros no se lee ni se escribe', async () => {
+    await assertFails(getDoc(doc(como('zurdo'), 'sistema/pioneros')));
+    await assertFails(setDoc(doc(como('zurdo'), 'sistema/pioneros'), { listo: true }));
+  });
+});
+
 describe('Editar comentarios y respuestas', () => {
   test('el autor edita su comentario', () =>
     assertSucceeds(editar(como('ana'), 'posts/p1/comments/c1', 'comentario editado')));

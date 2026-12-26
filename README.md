@@ -39,6 +39,7 @@ Más detalles en [TESTERS.md](TESTERS.md).
 - **Ver a quién sigue cada persona y quién la sigue**, tocando los contadores de su perfil
 - **Compartir tu perfil** en otras redes con un enlace propio (`zurdo-baredogames.web.app/u/usuario`)
 - Bloquear usuarios y denunciar publicaciones
+- **Insignias** de participación: Pionero, Nuevo, Conversador, Popular y Colaborador ([cómo funcionan](INSIGNIAS.md))
 - Cuentas oficiales con insignia ✔ y publicación fijada
 - Versión web: [zurdo-baredogames.web.app](https://zurdo-baredogames.web.app)
 - Opción de **eliminar la cuenta** desde la app

@@ -12,6 +12,7 @@
       "codebase": "default",
       "ignore": [
         "node_modules",
+        "herramientas",
         ".git",
         "*.log"
       ]

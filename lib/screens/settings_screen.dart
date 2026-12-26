@@ -72,6 +72,24 @@ class SettingsScreen extends StatelessWidget {
               .push(MaterialPageRoute(builder: (_) => const GuardadosScreen())),
         ),
         const Divider(height: 1),
+        ValueListenableBuilder<bool>(
+          valueListenable: service.ocultoInsignias,
+          builder: (context, oculto, _) => SwitchListTile(
+            secondary: const Icon(Icons.military_tech_outlined),
+            title: const Text('Mostrar mis insignias'),
+            subtitle: const Text('Junto a tu nombre y en tu perfil. No cambia la verificación'),
+            value: !oculto,
+            onChanged: (mostrar) async {
+              final m = ScaffoldMessenger.of(context);
+              try {
+                await service.ocultarInsignias(!mostrar);
+              } catch (_) {
+                m.showSnackBar(const SnackBar(content: Text('No se pudo guardar. Inténtalo de nuevo')));
+              }
+            },
+          ),
+        ),
+        const Divider(height: 1),
         // Claro / Oscuro / Sistema. Se guarda en este dispositivo.
         ValueListenableBuilder<ThemeMode>(
           valueListenable: temaElegido,

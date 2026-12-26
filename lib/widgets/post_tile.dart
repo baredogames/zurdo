@@ -12,6 +12,7 @@ import '../services/exportar.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import 'encuesta_card.dart';
+import 'insignias.dart';
 import 'link_card.dart';
 import 'post_video.dart';
 
@@ -436,6 +437,7 @@ class PostTile extends StatelessWidget {
                     ...[const SizedBox(width: 3), const OfficialBadge()]
                   else if (post.verified)
                     ...[const SizedBox(width: 3), const VerifiedBadge()],
+                  InsigniaDeUsuario(userId: post.authorId),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
