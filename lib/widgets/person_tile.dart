@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../screens/profile_screen.dart';
 import '../services/zurdo_service.dart';
+import 'insignias.dart';
 import 'post_tile.dart';
 
 /// Fila de una persona: foto, nombre, @usuario y botón de seguir.
@@ -27,6 +28,7 @@ class PersonTile extends StatelessWidget {
       title: Row(children: [
         Flexible(child: Text(name, overflow: TextOverflow.ellipsis)),
         if (badge != null) ...[const SizedBox(width: 4), badge],
+        InsigniaDePerfil(user: user),
         if (marcarTeSigue && id != ZurdoService.instance.uid) ...[
           const SizedBox(width: 8),
           _TeSigue(userId: id),

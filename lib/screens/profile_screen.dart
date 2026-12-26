@@ -1,9 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../models/insignia.dart';
 import '../services/exportar.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
+import '../widgets/insignias.dart';
 import '../widgets/post_tile.dart';
 import '../widgets/zurdo_logo.dart';
 import 'chat_screen.dart';
@@ -16,6 +18,9 @@ const _meses = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
   'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
 ];
+
+bool _esColaborador(Map<String, dynamic> u) =>
+    (u['insignias'] as List?)?.contains(Insignia.colaborador.name) ?? false;
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.userId, this.showBack = false});
@@ -109,6 +114,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (ok == true && name.text.trim().isNotEmpty) {
       await _service.updateProfile(name: name.text, bio: bio.text);
+    }
+  }
+
+  Future<void> _colaborador(String handle, bool dar) async {
+    final m = ScaffoldMessenger.of(context);
+    try {
+      await _service.darColaborador(widget.userId, dar);
+      m.showSnackBar(SnackBar(
+          content: Text(dar ? '@$handle ya tiene la insignia de Colaborador' : 'Insignia retirada a @$handle')));
+    } catch (e) {
+      m.showSnackBar(SnackBar(content: Text('$e')));
     }
   }
 
@@ -209,6 +225,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             onSelected: (v) {
                               if (v == 'v') {
                                 _service.removeVerification(widget.userId);
+                              } else if (v == 'c') {
+                                _colaborador(handle, !_esColaborador(u));
                               } else if (isBlocked) {
                                 _service.unblock(widget.userId);
                               } else {
@@ -224,6 +242,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               if (u['verified'] == true &&
                                   _service.officialIds.value.contains(_service.uid))
                                 const PopupMenuItem(value: 'v', child: Text('Quitar verificación')),
+                              if (_service.soyZurdo.value)
+                                PopupMenuItem(
+                                  value: 'c',
+                                  child: Text(_esColaborador(u)
+                                      ? 'Quitar insignia de Colaborador'
+                                      : 'Dar insignia de Colaborador'),
+                                ),
                             ],
                           );
                         },
@@ -335,6 +360,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   if (badge != null) ...[const SizedBox(width: 6), badge],
                 ]),
                 Text('@$handle', style: TextStyle(color: ZColors.gris)),
+                InsigniasPerfil(user: u),
                 if (bio.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text(bio, style: const TextStyle(fontSize: 15, height: 1.35)),

@@ -11,16 +11,18 @@
 // clientes levantar y bajar su propia mano.
 
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import * as v1 from 'firebase-functions/v1';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { onDocumentDeleted, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver } from 'livekit-server-sdk';
+import { cuentas, insigniasGanadas, nuevoHasta, plazaDePionero, porTandas, refPioneros } from './insignias.js';
 
 initializeApp();
 const db = getFirestore();
@@ -653,7 +655,7 @@ export const borrarEncuesta = onDocumentDeleted(
 );
 
 /**
- * Al eliminar una cuenta se borra qué votó; el recuento se queda igual. Se espera a que
+ * Al eliminar una cuenta se borra qué votó (y su plaza de Pionero); el recuento se queda igual. Se espera a que
  * desaparezca de Firebase Auth, y no solo su perfil: si no, borrando y volviendo a crear
  * el perfil se podría votar dos veces.
  */
@@ -662,6 +664,81 @@ export const borrarVotosDeCuenta = v1.region(REGION_FIRESTORE).auth.user().onDel
   const escritor = db.bulkWriter();
   for (const v of votos.docs) escritor.delete(v.ref);
   await escritor.close();
+  // Tampoco queda su uid entre los pioneros. Su plaza no se vuelve a dar.
+  const pioneros = await refPioneros(db).get();
+  if (pioneros.data()?.uids.includes(user.uid)) {
+    await pioneros.ref.update({ uids: FieldValue.arrayRemove(user.uid) });
+  }
+});
+
+// ===========================================================================
+// Insignias (ver insignias.js)
+// ===========================================================================
+
+/** Al registrarse: «Nuevo» durante 14 días y «Pionero» si quedan plazas. */
+export const insigniasAlRegistrarse = onDocumentCreated(
+  { document: 'users/{uid}', region: REGION_FIRESTORE },
+  async (event) => {
+    const { uid } = event.params;
+    // La fecha de la cuenta, no la del perfil: borrarlo y crearlo otra vez no la cambia.
+    const cuenta = await getAuth().getUser(uid).catch(() => null);
+    const hasta = nuevoHasta(Date.parse(cuenta?.metadata.creationTime ?? event.time));
+    const pionero = await plazaDePionero(db, uid);
+    if (!hasta && !pionero) return;
+    await event.data.ref.update({
+      ...(hasta && { nuevoHasta: hasta }),
+      ...(pionero && { insignias: FieldValue.arrayUnion('pionero') }),
+    });
+  },
+);
+
+/**
+ * Una vez al día: «Conversador» y «Popular». Solo mira a quien ha usado la app en las
+ * últimas 48 horas (lo sabe Firebase Auth, sin leer Firestore) y aún no tiene las dos.
+ * Quien las gane mientras no entra las recibe cuando vuelva.
+ */
+export const insigniasDiarias = onSchedule(
+  { schedule: '0 5 * * *', timeZone: 'Europe/Madrid', region: 'europe-west1', timeoutSeconds: 540, maxInstances: 1 },
+  async () => {
+    const desde = Date.now() - 48 * 60 * 60 * 1000;
+    const activas = (await cuentas(getAuth())).filter(({ metadata: m }) =>
+      Date.parse(m.lastRefreshTime ?? m.lastSignInTime ?? m.creationTime) >= desde);
+    let dadas = 0;
+    await porTandas(activas, 10, async ({ uid }) => {
+      try {
+        const perfil = await db.doc(`users/${uid}`).get();
+        if (!perfil.exists || perfil.data().official === true) return;
+        const nuevas = await insigniasGanadas(db, uid, perfil.data().insignias);
+        if (!nuevas.length) return;
+        await perfil.ref.update({ insignias: FieldValue.arrayUnion(...nuevas) });
+        dadas += nuevas.length;
+      } catch (e) {
+        logger.error(`Insignias de ${uid}`, e?.message ?? e);
+      }
+    });
+    logger.info(`Insignias: ${activas.length} personas activas, ${dadas} insignias nuevas`);
+  },
+);
+
+/** «Colaborador» la da y la quita a mano la cuenta oficial @zurdo, y solo ella. */
+export const darColaborador = onCall(async (request) => {
+  const yo = (await db.doc(`users/${exigirSesion(request)}`).get()).data();
+  if (yo?.official !== true || yo.handle !== 'zurdo') {
+    throw new HttpsError('permission-denied', 'Solo @zurdo puede dar esta insignia');
+  }
+  const { uid, dar } = request.data ?? {};
+  if (typeof uid !== 'string' || !uid || uid.includes('/') || typeof dar !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'Falta la persona');
+  }
+  try {
+    await db.doc(`users/${uid}`).update({
+      insignias: dar ? FieldValue.arrayUnion('colaborador') : FieldValue.arrayRemove('colaborador'),
+    });
+  } catch (e) {
+    if (e?.code === 5) throw new HttpsError('not-found', 'Ese usuario ya no existe');
+    throw e;
+  }
+  return { ok: true };
 });
 
 // ── Vista previa de los chats ──────────────────────────────────────────────

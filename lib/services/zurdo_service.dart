@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
@@ -271,6 +272,12 @@ class ZurdoService {
   /// La cuenta oficial (@zurdo) y las que tienen admin: true (puesto a mano en
   /// la consola) publican sin el límite de caracteres, hasta [maxCharsSinLimite].
   final sinLimiteDeCaracteres = ValueNotifier<bool>(false);
+
+  /// Soy la cuenta oficial @zurdo: puedo dar la insignia de Colaborador.
+  final soyZurdo = ValueNotifier<bool>(false);
+
+  /// He elegido en Ajustes que no se vean mis insignias.
+  final ocultoInsignias = ValueNotifier<bool>(false);
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _perfilSub;
 
   /// Publicaciones que he guardado (marcadores). Privado: solo yo lo leo.
@@ -288,6 +295,8 @@ class ZurdoService {
     _perfilSub = _users.doc(uid).snapshots().listen((d) {
       final u = d.data();
       sinLimiteDeCaracteres.value = u?['admin'] == true || u?['official'] == true;
+      soyZurdo.value = u?['official'] == true && u?['handle'] == 'zurdo';
+      ocultoInsignias.value = u?['ocultarInsignias'] == true;
     }, onError: (_) {});
     _guardadosSub?.cancel();
     _guardadosSub = _guardadosRef.snapshots().listen(
@@ -314,6 +323,8 @@ class ZurdoService {
     _perfilSub?.cancel();
     _perfilSub = null;
     sinLimiteDeCaracteres.value = false;
+    soyZurdo.value = false;
+    ocultoInsignias.value = false;
     officialIds.value = const [];
   }
 
@@ -521,6 +532,25 @@ class ZurdoService {
 
   Future<void> updateProfile({required String name, required String bio}) =>
       _users.doc(uid).update({'name': name.trim(), 'bio': bio.trim()});
+
+  // ---------- Insignias ----------
+
+  Future<void> ocultarInsignias(bool ocultar) => _users.doc(uid).update({'ocultarInsignias': ocultar});
+
+  /// Da o quita la insignia de Colaborador (solo @zurdo; lo comprueba el servidor).
+  Future<void> darColaborador(String userId, bool dar) async {
+    try {
+      await FirebaseFunctions.instanceFor(region: 'europe-southwest1')
+          .httpsCallable('darColaborador')
+          .call<Map<String, dynamic>>({'uid': userId, 'dar': dar});
+    } on FirebaseFunctionsException catch (e) {
+      debugPrint('darColaborador: ${e.code} ${e.message}');
+      throw ZurdoException(switch (e.code) {
+        'permission-denied' || 'not-found' => e.message ?? 'No se pudo cambiar la insignia',
+        _ => 'No se pudo cambiar la insignia. Inténtalo de nuevo',
+      });
+    }
+  }
 
   // ---------- Fotos ----------
 
