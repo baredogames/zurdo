@@ -68,6 +68,21 @@ service cloud.firestore {
             && (f.size() < 3 || fotoDePost(f[2], postId))
             && (f.size() < 4 || fotoDePost(f[3], postId)));
     }
+    // Encuesta al publicar: la pregunta es el texto, de 2 a 4 opciones y 1, 3 o 7 días
+    // desde createdAt, que aquí tiene que ser la hora del servidor.
+    function opcionValida(o) { return o is string && o.size() > 0 && o.size() <= 50; }
+    function encuestaValida() {
+      let d = request.resource.data;
+      let o = d.encuesta.opciones;
+      return d.encuesta.keys().hasOnly(['opciones', 'dias'])
+        && d.encuesta.dias in [1, 3, 7]
+        && d.createdAt == request.time
+        && d.text.size() > 0
+        && o is list && o.size() >= 2 && o.size() <= 4
+        && opcionValida(o[0]) && opcionValida(o[1])
+        && (o.size() < 3 || opcionValida(o[2]))
+        && (o.size() < 4 || opcionValida(o[3]));
+    }
     function storageUrl(u) {
       return u is string && u.matches('https://firebasestorage[.]googleapis[.]com/.*');
     }
@@ -157,7 +172,7 @@ service cloud.firestore {
             || (request.resource.data.text.size() <= 5000 && sinLimiteDeCaracteres()))
         && request.resource.data.likeCount == 0
         && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorHandle', 'text',
-             'likeCount', 'createdAt', 'imageUrls', 'videoUrl', 'link', 'linkCredit', 'official', 'verified', 'quote'])
+             'likeCount', 'createdAt', 'imageUrls', 'videoUrl', 'link', 'linkCredit', 'official', 'verified', 'quote', 'encuesta'])
         // Texto, foto, vídeo, enlace o algo compartido: al menos una de esas cosas
         && (request.resource.data.text.size() > 0
             || 'imageUrls' in request.resource.data
@@ -194,7 +209,8 @@ service cloud.firestore {
         && (!('linkCredit' in request.resource.data)
             || (request.resource.data.linkCredit is string && request.resource.data.linkCredit.size() <= 80))
         && (!('official' in request.resource.data) || isOfficial())
-        && (!('verified' in request.resource.data) || isVerifiedUser());
+        && (!('verified' in request.resource.data) || isVerifiedUser())
+        && (!('encuesta' in request.resource.data) || encuestaValida());
       allow delete: if signedIn() && resource.data.authorId == request.auth.uid;
       // «Me gusta»: el contador sube o baja de uno en uno y solo a la vez que
       // se crea o borra tu propio documento en likes/.
@@ -211,8 +227,10 @@ service cloud.firestore {
             && onlyChanged(['pinned']) && request.resource.data.pinned is bool)
         // El autor edita el texto (mismo límite que al publicar) y las fotos. No puede
         // quedar vacía si no lleva foto, vídeo, enlace ni cita. Las versiones anteriores
-        // a la 1.12.0 solo cambian el texto.
-        || ((edicionDeTexto()
+        // a la 1.12.0 solo cambian el texto. Con encuesta no se edita nada: cambiar la
+        // pregunta cambiaría el sentido de los votos.
+        || (!('encuesta' in resource.data)
+            && (edicionDeTexto()
              || (resource.data.authorId == request.auth.uid
                  && onlyChanged(['text', 'editedAt', 'imageUrls'])
                  && request.resource.data.editedAt == request.time
@@ -230,6 +248,19 @@ service cloud.firestore {
       match /likes/{likerId} {
         allow read: if signedIn();
         allow write: if signedIn() && request.auth.uid == likerId;
+      }
+
+      // Votos de la encuesta: secretos. Cada uno solo puede leer el suyo; ni el autor
+      // de la publicación ni las cuentas oficiales ven los demás. Los escribe y los
+      // cuenta la función votarEncuesta.
+      match /votos/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow list, write: if false;
+      }
+      // Recuento, sin decir quién votó.
+      match /encuesta/resultado {
+        allow get: if signedIn();
+        allow write: if false;
       }
 
       match /comments/{commentId} {

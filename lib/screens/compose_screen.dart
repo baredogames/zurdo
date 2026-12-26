@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
+import '../models/encuesta.dart';
 import '../models/foto_publicacion.dart';
 import '../models/post.dart';
 import '../services/compartir.dart';
 import '../services/video_local_io.dart' if (dart.library.js_interop) '../services/video_local_web.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
+import '../widgets/editor_encuesta.dart';
 import '../widgets/link_card.dart';
 import '../widgets/post_video.dart';
 import 'editor_foto_screen.dart';
@@ -33,6 +35,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
   VideoPlayerController? _videoCtrl;
   String? _link;
   String? _credit;
+  EncuestaNueva? _encuesta;
   bool _enviando = false;
 
   /// Foto que se está descargando o editando.
@@ -278,7 +281,8 @@ class _ComposeScreenState extends State<ComposeScreen> {
             images: [for (final f in _fotos) f.archivo!],
             video: _video,
             link: _link,
-            linkCredit: _credit);
+            linkCredit: _credit,
+            encuesta: _encuesta);
       }
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
@@ -323,7 +327,9 @@ class _ComposeScreenState extends State<ComposeScreen> {
         _video != null ||
         _link != null ||
         (editada != null && (editada.videoUrl != null || editada.link != null || editada.quote != null));
-    final canPost = hasContent && remaining >= 0 && !_enviando && _abriendo == null;
+    // Con encuesta hace falta la pregunta y todas las opciones.
+    final encuestaLista = _encuesta == null || (len > 0 && _encuesta!.error == null);
+    final canPost = hasContent && encuestaLista && remaining >= 0 && !_enviando && _abriendo == null;
     // Fotos o vídeo: una cosa u otra.
     final canAddPhoto = _fotos.length < ZurdoService.maxImages &&
         _video == null &&
@@ -369,6 +375,15 @@ class _ComposeScreenState extends State<ComposeScreen> {
                   focusedBorder: InputBorder.none,
                 ),
               ),
+              if (_encuesta != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: EditorEncuesta(
+                    activo: !_enviando,
+                    alCambiar: (e) => setState(() => _encuesta = e),
+                    alQuitar: () => setState(() => _encuesta = null),
+                  ),
+                ),
               if (_fotos.isNotEmpty)
                 SizedBox(
                   height: 120,
@@ -479,11 +494,20 @@ class _ComposeScreenState extends State<ComposeScreen> {
                   onPressed: _enviando ? null : _editLink,
                   icon: Icon(Icons.link, color: ZColors.morado),
                 ),
+              if (editada == null)
+                IconButton(
+                  tooltip: 'Añadir encuesta',
+                  onPressed: _enviando || _encuesta != null
+                      ? null
+                      : () => setState(() => _encuesta = EditorEncuesta.vacia),
+                  icon: Icon(Icons.poll_outlined, color: ZColors.morado),
+                ),
               const Spacer(),
               Text('$remaining', style: TextStyle(color: color, fontWeight: FontWeight.w600)),
               const SizedBox(width: 10),
               SizedBox(
-                width: 100,
+                // Con cuatro botones, 100 no cabía en móviles de 360 dp.
+                width: 56,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(3),
                   child: LinearProgressIndicator(

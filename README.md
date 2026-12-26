@@ -27,6 +27,7 @@ Más detalles en [TESTERS.md](TESTERS.md).
 
 - Publicar mensajes cortos, con hasta 4 fotos **o un vídeo** (máx. 1 minuto / 60 MB) y un enlace
 - **Editor de fotos** sencillo (texto, dibujo, recorte y deshacer), al publicar y al editar
+- **Encuestas** de 2 a 4 opciones, con voto secreto y duración de 1, 3 o 7 días
 - Mensajes privados entre personas que se siguen mutuamente, con texto y **fotos**
 - Seguir a otras personas y ver su cronología («Para ti» y «Siguiendo»)
 - Dar me gusta, comentar y **responder a otros comentarios** (también a respuestas de respuestas)

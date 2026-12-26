@@ -11,6 +11,7 @@ import '../screens/profile_screen.dart';
 import '../services/exportar.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
+import 'encuesta_card.dart';
 import 'link_card.dart';
 import 'post_video.dart';
 
@@ -465,6 +466,11 @@ class PostTile extends StatelessWidget {
                     child: openOnTap
                         ? _TextoRecortable(texto: shownText)
                         : Text(shownText, style: const TextStyle(fontSize: 15, height: 1.35)),
+                  ),
+                if (post.encuesta != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, right: 12),
+                    child: EncuestaCard(post: post),
                   ),
                 if (post.imageUrls.isNotEmpty)
                   Padding(

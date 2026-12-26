@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'encuesta.dart';
+
 /// Lo que se comparte al hacer «Compartir»: una publicación o un comentario de otra persona.
 class Quote {
   Quote({
@@ -71,6 +73,7 @@ class Post {
     this.verified = false,
     this.quote,
     this.editedAt,
+    this.encuesta,
   });
 
   final String id;
@@ -107,19 +110,23 @@ class Post {
   final DateTime? editedAt;
   bool get editado => editedAt != null;
 
+  /// Encuesta (null si no lleva). Una publicación con encuesta no se puede editar.
+  final Encuesta? encuesta;
+
   /// Compartido sin añadir nada: solo muestra lo original.
   bool get isPlainRepost => quote != null && text.isEmpty && imageUrls.isEmpty && videoUrl == null && link == null;
 
   factory Post.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
     final d = doc.data() ?? {};
+    // Mientras el servidor no confirma la hora, createdAt llega null.
+    final creada = (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now();
     return Post(
       id: doc.id,
       authorId: d['authorId'] as String? ?? '',
       authorName: d['authorName'] as String? ?? '',
       authorHandle: d['authorHandle'] as String? ?? '',
       text: d['text'] as String? ?? '',
-      // Mientras el servidor no confirma la hora, createdAt llega null.
-      createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      createdAt: creada,
       likeCount: (d['likeCount'] as num?)?.toInt() ?? 0,
       commentCount: (d['commentCount'] as num?)?.toInt() ?? 0,
       imageUrls: (d['imageUrls'] as List?)?.whereType<String>().toList() ?? const [],
@@ -132,6 +139,7 @@ class Post {
       // Recién editado, editedAt llega null hasta que el servidor pone la hora;
       // si el campo ya existe, se da por editado.
       editedAt: d.containsKey('editedAt') ? (d['editedAt'] as Timestamp?)?.toDate() ?? DateTime.now() : null,
+      encuesta: Encuesta.fromMap(d['encuesta'], creada),
     );
   }
 }
