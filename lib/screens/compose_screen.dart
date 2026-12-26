@@ -1,21 +1,25 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
+import '../models/foto_publicacion.dart';
+import '../models/post.dart';
 import '../services/compartir.dart';
 import '../services/video_local_io.dart' if (dart.library.js_interop) '../services/video_local_web.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
 import '../widgets/link_card.dart';
 import '../widgets/post_video.dart';
+import 'editor_foto_screen.dart';
 
 class ComposeScreen extends StatefulWidget {
-  const ComposeScreen({super.key, this.compartido});
+  const ComposeScreen({super.key, this.compartido, this.editar});
 
   /// Texto, enlace y fotos que llegan desde el menú «Compartir» de otra app.
   final Compartido? compartido;
+
+  /// Publicación mía que se edita: solo cambian el texto y las fotos. Null al publicar.
+  final Post? editar;
 
   @override
   State<ComposeScreen> createState() => _ComposeScreenState();
@@ -24,18 +28,24 @@ class ComposeScreen extends StatefulWidget {
 class _ComposeScreenState extends State<ComposeScreen> {
   final _service = ZurdoService.instance;
   final _text = TextEditingController();
-  final _images = <XFile>[];
-  final _previews = <Uint8List>[];
+  final _fotos = <FotoPublicacion>[];
   XFile? _video;
   VideoPlayerController? _videoCtrl;
   String? _link;
   String? _credit;
   bool _enviando = false;
 
+  /// Foto que se está descargando o editando.
+  FotoPublicacion? _abriendo;
+
   @override
   void initState() {
     super.initState();
     _text.addListener(() => setState(() {}));
+    if (widget.editar case final p?) {
+      _text.text = p.text;
+      _fotos.addAll(p.imageUrls.map(FotoPublicacion.subida));
+    }
     final c = widget.compartido;
     if (c != null) {
       _text.text = c.texto;
@@ -48,8 +58,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
   /// Las fotos compartidas no pasan por el selector (que las reduce): las que
   /// superan el límite de subida se descartan avisando.
   Future<void> _cargarCompartidas(List<XFile> fotos) async {
-    final validas = <XFile>[];
-    final bytes = <Uint8List>[];
+    final validas = <FotoPublicacion>[];
     var descartadas = 0;
     for (final f in fotos) {
       try {
@@ -57,18 +66,14 @@ class _ComposeScreenState extends State<ComposeScreen> {
         if (b.length > ZurdoService.maxImageBytes) {
           descartadas++;
         } else {
-          validas.add(f);
-          bytes.add(b);
+          validas.add(FotoPublicacion.nueva(f, b));
         }
       } catch (_) {
         descartadas++;
       }
     }
     if (!mounted) return;
-    setState(() {
-      _images.addAll(validas);
-      _previews.addAll(bytes);
-    });
+    setState(() => _fotos.addAll(validas));
     if (descartadas > 0) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(descartadas == 1
@@ -85,13 +90,70 @@ class _ComposeScreenState extends State<ComposeScreen> {
   }
 
   Future<void> _addPhotos() async {
-    final picked = await _service.pickImages(limit: ZurdoService.maxImages - _images.length);
+    final picked = await _service.pickImages(limit: ZurdoService.maxImages - _fotos.length);
     if (picked.isEmpty) return;
-    final bytes = await Future.wait(picked.map((f) => f.readAsBytes()));
-    setState(() {
-      _images.addAll(picked);
-      _previews.addAll(bytes);
-    });
+    final nuevas = await Future.wait(
+        picked.map((f) async => FotoPublicacion.nueva(f, await f.readAsBytes())));
+    if (mounted) setState(() => _fotos.addAll(nuevas));
+  }
+
+  /// Texto, dibujo y recorte sobre la foto [i]. Una ya publicada se descarga antes.
+  Future<void> _editarFoto(int i) async {
+    final foto = _fotos[i];
+    final m = ScaffoldMessenger.of(context);
+    try {
+      setState(() => _abriendo = foto);
+      final original = foto.bytes ?? await _service.descargarFoto(foto.url!);
+      if (!mounted) return;
+      final jpg = await editarFoto(context, original);
+      if (jpg == null || !mounted) return;
+      _sustituir(foto, FotoPublicacion.nueva(XFile.fromData(jpg, name: 'foto.jpg', mimeType: 'image/jpeg'), jpg));
+    } catch (e) {
+      debugPrint('Editar foto: $e');
+      m.showSnackBar(const SnackBar(content: Text('No se pudo abrir la foto. Inténtalo de nuevo')));
+    } finally {
+      if (mounted) setState(() => _abriendo = null);
+    }
+  }
+
+  Future<void> _cambiarFoto(int i) async {
+    final foto = _fotos[i];
+    final nueva = await _service.pickImage();
+    if (nueva == null) return;
+    final bytes = await nueva.readAsBytes();
+    if (mounted) _sustituir(foto, FotoPublicacion.nueva(nueva, bytes));
+  }
+
+  void _sustituir(FotoPublicacion antes, FotoPublicacion nueva) {
+    final i = _fotos.indexOf(antes);
+    if (i >= 0) setState(() => _fotos[i] = nueva);
+  }
+
+  Future<void> _menuFoto(int i) async {
+    final accion = await showModalBottomSheet<VoidCallback>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Editar foto'),
+            subtitle: const Text('Texto, dibujo y recorte'),
+            onTap: () => Navigator.pop(ctx, () => _editarFoto(i)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.swap_horiz),
+            title: const Text('Cambiar por otra'),
+            onTap: () => Navigator.pop(ctx, () => _cambiarFoto(i)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline),
+            title: const Text('Quitar foto'),
+            onTap: () => Navigator.pop(ctx, () => _removePhoto(i)),
+          ),
+        ]),
+      ),
+    );
+    if (mounted) accion?.call();
   }
 
   Future<void> _addVideo() async {
@@ -145,10 +207,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
     _disposeLater(old);
   }
 
-  void _removePhoto(int i) => setState(() {
-        _images.removeAt(i);
-        _previews.removeAt(i);
-      });
+  void _removePhoto(int i) => setState(() => _fotos.removeAt(i));
 
   Future<void> _editLink() async {
     final url = TextEditingController(text: _link ?? '');
@@ -211,15 +270,41 @@ class _ComposeScreenState extends State<ComposeScreen> {
     setState(() => _enviando = true);
     try {
       await _videoCtrl?.pause();
-      await _service.publish(
-          text: _text.text, images: _images, video: _video, link: _link, linkCredit: _credit);
+      if (widget.editar case final p?) {
+        await _service.editPost(p, _text.text, fotos: _fotos);
+      } else {
+        await _service.publish(
+            text: _text.text,
+            images: [for (final f in _fotos) f.archivo!],
+            video: _video,
+            link: _link,
+            linkCredit: _credit);
+      }
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
+      debugPrint('Publicar: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        final texto = widget.editar == null || e is ZurdoException ? '$e' : 'No se pudo guardar. Inténtalo de nuevo.';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(texto)));
         setState(() => _enviando = false);
       }
     }
+  }
+
+  Widget _miniatura(FotoPublicacion f) {
+    if (f.bytes case final b?) return Image.memory(b, width: 120, height: 120, fit: BoxFit.cover);
+    return Image.network(
+      f.url!,
+      webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+      width: 120,
+      height: 120,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => Container(
+          width: 120,
+          height: 120,
+          color: ZColors.linea,
+          child: Icon(Icons.broken_image_outlined, color: ZColors.gris)),
+    );
   }
 
   @override
@@ -232,11 +317,19 @@ class _ComposeScreenState extends State<ComposeScreen> {
         : remaining <= 20
             ? const Color(0xFFB8860B)
             : ZColors.morado;
-    final hasContent = len > 0 || _images.isNotEmpty || _video != null || _link != null;
-    final canPost = hasContent && remaining >= 0 && !_enviando;
+    final editada = widget.editar;
+    final hasContent = len > 0 ||
+        _fotos.isNotEmpty ||
+        _video != null ||
+        _link != null ||
+        (editada != null && (editada.videoUrl != null || editada.link != null || editada.quote != null));
+    final canPost = hasContent && remaining >= 0 && !_enviando && _abriendo == null;
     // Fotos o vídeo: una cosa u otra.
-    final canAddPhoto = _images.length < ZurdoService.maxImages && _video == null && !_enviando;
-    final canAddVideo = _images.isEmpty && _video == null && !_enviando;
+    final canAddPhoto = _fotos.length < ZurdoService.maxImages &&
+        _video == null &&
+        editada?.videoUrl == null &&
+        !_enviando;
+    final canAddVideo = _fotos.isEmpty && _video == null && !_enviando;
 
     return Scaffold(
       appBar: AppBar(
@@ -254,7 +347,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
               child: _enviando
                   ? const SizedBox(
                       width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Text('Publicar'),
+                  : Text(editada == null ? 'Publicar' : 'Guardar'),
             ),
           ),
         ],
@@ -276,17 +369,37 @@ class _ComposeScreenState extends State<ComposeScreen> {
                   focusedBorder: InputBorder.none,
                 ),
               ),
-              if (_previews.isNotEmpty)
+              if (_fotos.isNotEmpty)
                 SizedBox(
                   height: 120,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
-                    itemCount: _previews.length,
+                    itemCount: _fotos.length,
                     separatorBuilder: (_, __) => const SizedBox(width: 8),
                     itemBuilder: (_, i) => Stack(children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.memory(_previews[i], width: 120, height: 120, fit: BoxFit.cover),
+                      GestureDetector(
+                        onTap: _enviando || _abriendo != null ? null : () => _menuFoto(i),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: _miniatura(_fotos[i]),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 4,
+                        right: 4,
+                        child: IconButton.filled(
+                          style: IconButton.styleFrom(backgroundColor: Colors.black54, minimumSize: const Size(32, 32)),
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          tooltip: 'Editar foto',
+                          onPressed: _enviando || _abriendo != null ? null : () => _editarFoto(i),
+                          icon: _abriendo == _fotos[i]
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                              : const Icon(Icons.edit, color: Colors.white),
+                        ),
                       ),
                       Positioned(
                         top: 4,
@@ -296,7 +409,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
                           padding: EdgeInsets.zero,
                           iconSize: 18,
                           tooltip: 'Quitar foto',
-                          onPressed: _enviando ? null : () => _removePhoto(i),
+                          onPressed: _enviando || _abriendo != null ? null : () => _removePhoto(i),
                           icon: const Icon(Icons.close, color: Colors.white),
                         ),
                       ),
@@ -327,6 +440,13 @@ class _ComposeScreenState extends State<ComposeScreen> {
                         style: TextStyle(color: ZColors.gris)),
                   ),
               ],
+              if (editada != null &&
+                  (editada.videoUrl != null || editada.link != null || editada.quote != null))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text('El vídeo, el enlace o la publicación citada no se pueden cambiar.',
+                      style: TextStyle(color: ZColors.gris, fontSize: 13)),
+                ),
               if (_link != null) ...[
                 const SizedBox(height: 12),
                 LinkCard(
@@ -347,16 +467,18 @@ class _ComposeScreenState extends State<ComposeScreen> {
                 onPressed: canAddPhoto ? _addPhotos : null,
                 icon: Icon(Icons.image_outlined, color: ZColors.morado),
               ),
-              IconButton(
-                tooltip: 'Añadir vídeo (máx. 1 minuto y ${ZurdoService.maxVideoMb} MB)',
-                onPressed: canAddVideo ? _addVideo : null,
-                icon: Icon(Icons.videocam_outlined, color: ZColors.morado),
-              ),
-              IconButton(
-                tooltip: 'Añadir enlace',
-                onPressed: _enviando ? null : _editLink,
-                icon: Icon(Icons.link, color: ZColors.morado),
-              ),
+              if (editada == null)
+                IconButton(
+                  tooltip: 'Añadir vídeo (máx. 1 minuto y ${ZurdoService.maxVideoMb} MB)',
+                  onPressed: canAddVideo ? _addVideo : null,
+                  icon: Icon(Icons.videocam_outlined, color: ZColors.morado),
+                ),
+              if (editada == null)
+                IconButton(
+                  tooltip: 'Añadir enlace',
+                  onPressed: _enviando ? null : _editLink,
+                  icon: Icon(Icons.link, color: ZColors.morado),
+                ),
               const Spacer(),
               Text('$remaining', style: TextStyle(color: color, fontWeight: FontWeight.w600)),
               const SizedBox(width: 10),

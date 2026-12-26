@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/post.dart';
+import '../screens/compose_screen.dart';
 import '../services/exportar.dart';
 import '../services/zurdo_service.dart';
 import '../theme.dart';
-import 'editar_texto.dart';
 import 'post_tile.dart' show confirmBlock;
 
 /// Menú de tres puntos de una publicación, arriba a la derecha. Es el mismo en Inicio,
@@ -65,16 +65,8 @@ class MenuPublicacion extends StatelessWidget {
     final service = ZurdoService.instance;
     switch (v) {
       case 'editar':
-        await editarTexto(
-          context,
-          titulo: 'Editar publicación',
-          inicial: post.text,
-          maxChars: service.maxCharsPublicar,
-          // Con foto, vídeo, enlace o cita, el texto puede quedar vacío.
-          puedeQuedarVacio:
-              post.imageUrls.isNotEmpty || post.videoUrl != null || post.link != null || post.quote != null,
-          guardar: (t) => service.editPost(post, t),
-        );
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+            fullscreenDialog: true, builder: (_) => ComposeScreen(editar: post)));
       case 'borrar':
         await service.deletePost(post.id);
         alBorrar?.call();
