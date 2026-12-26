@@ -26,17 +26,22 @@ Hasta que se ejecuta este script de verdad, nadie recibe Pionero: reparte las pl
 orden de registro entre las cuentas que existen. Antes tienen que estar desplegados los
 índices (y terminados de crear) y las funciones.
 
-1. Consola de Firebase → Configuración del proyecto → Cuentas de servicio → **Generar nueva
-   clave privada**. Guarda el archivo **fuera del repositorio**: da acceso total al proyecto.
+1. Instala [gcloud](https://cloud.google.com/sdk/docs/install) si no lo tienes
+   (`winget install Google.CloudSDK`), abre una terminal nueva e inicia sesión con una cuenta
+   que tenga acceso al proyecto. No hace falta descargar ninguna clave:
+   ```powershell
+   gcloud auth application-default login
+   gcloud auth application-default set-quota-project zurdo-baredogames
+   ```
 2. Prueba, sin escribir nada:
    ```powershell
    cd functions
    npm ci
-   $env:GOOGLE_APPLICATION_CREDENTIALS = "C:\ruta\fuera\del\repo\clave.json"
    node herramientas/asignar-insignias.js --proyecto zurdo-baredogames
    ```
 3. Revisa la lista. Si está bien, repite añadiendo `--escribir`.
-4. Borra el archivo de la clave y elimina la clave en Google Cloud → IAM → Cuentas de servicio.
+4. Cierra la sesión, que queda guardada en el ordenador:
+   `gcloud auth application-default revoke`
 
 La prueba también gasta lecturas: unas 4 por usuario. El script se puede repetir: solo
 añade lo que falta.

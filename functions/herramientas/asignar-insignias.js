@@ -4,8 +4,9 @@
 //   node herramientas/asignar-insignias.js --proyecto zurdo-baredogames              (prueba: no escribe nada)
 //   node herramientas/asignar-insignias.js --proyecto zurdo-baredogames --escribir   (de verdad)
 //
-// Necesita GOOGLE_APPLICATION_CREDENTIALS con una clave de cuenta de servicio guardada
-// FUERA del repositorio. Ver INSIGNIAS.md.
+// Usa tu sesión de Google Cloud, sin claves descargadas:
+//   gcloud auth application-default login
+// Ver INSIGNIAS.md.
 
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -22,6 +23,17 @@ if (!args.includes('--proyecto') || !proyecto || proyecto.startsWith('--') || ra
 }
 
 const emulador = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+// Con la sesión de una persona, Google exige decir a qué proyecto se carga el uso de las API.
+process.env.GOOGLE_CLOUD_QUOTA_PROJECT = proyecto;
+if (!emulador) {
+  try {
+    await applicationDefault().getAccessToken();
+  } catch (e) {
+    console.error(`No hay una sesión de Google Cloud válida: ${e.message}\n`);
+    console.error('Inicia sesión y repite:  gcloud auth application-default login');
+    process.exit(1);
+  }
+}
 initializeApp({ projectId: proyecto, ...(emulador ? {} : { credential: applicationDefault() }) });
 const db = getFirestore();
 
