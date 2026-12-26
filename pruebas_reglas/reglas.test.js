@@ -12,6 +12,7 @@ import {
 import {
   Timestamp,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   increment,
@@ -58,6 +59,7 @@ beforeEach(async () => {
       });
     await post('p1', {});
     await post('pFoto', { imageUrls: [fotoUrl] });
+    await post('pVideo', { videoUrl: fotoUrl });
     await post('pCita', { text: 'mi cita', quote: { postId: 'p1', authorId: 'ana', authorHandle: 'ana', text: 'hola' } });
     await post('pZurdo', { authorId: 'zurdo', authorHandle: 'zurdo', official: true });
     // Publicación antigua, sin los campos nuevos.
@@ -96,7 +98,7 @@ describe('Editar publicaciones y citas', () => {
     assertFails(editar(como('ana'), 'posts/p1', 'x', fijo)));
   test('no se puede tocar nada más (me gusta)', () =>
     assertFails(updateDoc(doc(como('ana'), 'posts/p1'), { text: 'x', editedAt: serverTimestamp(), likeCount: 99 })));
-  test('no se pueden cambiar las fotos', () =>
+  test('una lista de fotos vacía no vale (se quita el campo)', () =>
     assertFails(updateDoc(doc(como('ana'), 'posts/pFoto'), { text: 'x', editedAt: serverTimestamp(), imageUrls: [] })));
   test('no se puede cambiar la cita', () =>
     assertFails(updateDoc(doc(como('ana'), 'posts/pCita'), { text: 'x', editedAt: serverTimestamp(), 'quote.postId': 'otra' })));
@@ -109,6 +111,13 @@ describe('Editar publicaciones y citas', () => {
   test('@zurdo (oficial) edita hasta 5.000', async () => {
     await assertSucceeds(editar(como('zurdo'), 'posts/pZurdo', 'a'.repeat(5000)));
     await assertFails(editar(como('zurdo'), 'posts/pZurdo', 'a'.repeat(5001)));
+  });
+  test('@zurdo edita un post largo (más de 300) y una cuenta normal no puede pasar de 280', async () => {
+    await env.withSecurityRulesDisabled((ctx) =>
+      updateDoc(doc(ctx.firestore(), 'posts/pZurdo'), { text: 'z'.repeat(2000) }));
+    await assertSucceeds(editar(como('zurdo'), 'posts/pZurdo', 'z'.repeat(1800) + ' editado'));
+    await assertSucceeds(editar(como('zurdo'), 'posts/pZurdo', 'z'.repeat(301)));
+    await assertFails(editar(como('ana'), 'posts/p1', 'a'.repeat(301)));
   });
   test('vacía solo si lleva foto, vídeo, enlace o cita', async () => {
     await assertFails(editar(como('ana'), 'posts/p1', ''));
@@ -125,6 +134,40 @@ describe('Editar publicaciones y citas', () => {
     assertSucceeds(updateDoc(doc(como('beto'), 'posts/p1'), { commentCount: increment(1) })));
   test('una publicación antigua sin editedAt se lee igual', () =>
     assertSucceeds(getDoc(doc(como('beto'), 'posts/p1'))));
+});
+
+describe('Editar las fotos de una publicación', () => {
+  const nueva = (n, { uid = 'ana', post = 'pFoto' } = {}) =>
+    `https://firebasestorage.googleapis.com/v0/b/x/o/posts%2F${uid}%2F${post}%2F${n}?alt=media&token=t`;
+  const fotos = (uid, post, imageUrls, extra = {}) =>
+    updateDoc(doc(como(uid), 'posts', post), { text: 'hola', editedAt: serverTimestamp(), imageUrls, ...extra });
+
+  test('cambiar la foto', () => assertSucceeds(fotos('ana', 'pFoto', [nueva('1_0')])));
+  test('añadir fotos conservando la que había', () =>
+    assertSucceeds(fotos('ana', 'pFoto', [fotoUrl, nueva('1_1'), nueva('1_2'), nueva('1_3')])));
+  test('añadir una foto a una publicación que no tenía', () =>
+    assertSucceeds(fotos('ana', 'p1', [nueva('1_0', { post: 'p1' })])));
+  test('quitar la foto si queda texto', () => assertSucceeds(fotos('ana', 'pFoto', deleteField())));
+  test('no se puede quitar la foto si queda vacía', () =>
+    assertFails(fotos('ana', 'pFoto', deleteField(), { text: '' })));
+  test('como mucho 4', () =>
+    assertFails(fotos('ana', 'pFoto', [fotoUrl, nueva('1'), nueva('2'), nueva('3'), nueva('4')])));
+  test('otra persona no puede', () =>
+    assertFails(fotos('beto', 'pFoto', [nueva('1_0', { uid: 'beto' })])));
+  test('hay que marcarla como editada', async () => {
+    await assertFails(updateDoc(doc(como('ana'), 'posts/pFoto'), { imageUrls: [nueva('1_0')] }));
+    await assertFails(fotos('ana', 'pFoto', [nueva('1_0')], { editedAt: fijo }));
+  });
+  test('no valen fotos de otra web, de otra persona ni de otra publicación', async () => {
+    await assertFails(fotos('ana', 'pFoto', ['https://ejemplo.es/a.jpg']));
+    await assertFails(fotos('ana', 'pFoto', [nueva('1', { uid: 'beto' })]));
+    await assertFails(fotos('ana', 'pFoto', [nueva('1', { post: 'p1' })]));
+    await assertFails(fotos('ana', 'pFoto', [fotoUrl, 7]));
+  });
+  test('no se añaden fotos a una publicación con vídeo', () =>
+    assertFails(fotos('ana', 'pVideo', [nueva('1', { post: 'pVideo' })])));
+  test('no se cuela otro cambio con las fotos', () =>
+    assertFails(fotos('ana', 'pFoto', [nueva('1_0')], { likeCount: 50 })));
 });
 
 describe('Editar comentarios y respuestas', () => {

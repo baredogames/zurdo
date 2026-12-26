@@ -12,6 +12,7 @@
 
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getStorage } from 'firebase-admin/storage';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -408,11 +409,12 @@ export const revisarEspacios = onSchedule(
 // Al editar una publicación o un comentario, su texto está copiado en:
 //  - las citas y los «compartidos» de otras personas (quote.text en posts/),
 //  - los avisos que generaron (users/{uid}/notifications/{id}).text.
+// La primera foto de una publicación también está copiada en las citas (quote.imageUrl).
 // Las denuncias (reports/) NO se tocan: moderación necesita el texto denunciado.
 //
 // Los disparadores de Firestore tienen que estar en la región de la base de datos.
-// Solo actúan si ha cambiado `text`; con un «me gusta» o un contador salen sin hacer
-// nada. No pueden entrar en bucle: escriben quote.text (no text) en otras
+// Solo actúan si ha cambiado `text` o `imageUrls`; con un «me gusta» o un contador salen
+// sin hacer nada. No pueden entrar en bucle: escriben quote.* (no text) en otras
 // publicaciones, así que el disparador que provocan sale en la primera comprobación.
 
 const REGION_FIRESTORE = 'europe-west1';
@@ -461,28 +463,93 @@ async function actualizarCitas(citas, texto, escritor) {
   }
 }
 
+/**
+ * Archivo de Storage de una foto, solo si está en la carpeta de esa publicación y en
+ * nuestro bucket (null si no): nunca se borra nada de otra persona ni de otro post.
+ */
+function archivoDeFoto(url, autorId, postId) {
+  const m = /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/([^/]+)\/o\/([^?]+)/.exec(url);
+  if (!m) return null;
+  let ruta;
+  try {
+    ruta = decodeURIComponent(m[2]);
+  } catch {
+    return null;
+  }
+  const carpeta = `posts/${autorId}/${postId}/`;
+  const nombre = ruta.slice(carpeta.length);
+  if (!ruta.startsWith(carpeta) || !nombre || nombre.includes('/')) return null;
+  const bucket = getStorage().bucket();
+  return m[1] === bucket.name ? bucket.file(ruta) : null;
+}
+
+/**
+ * Han cambiado las fotos: las citas pasan a enseñar la primera actual y se borran de
+ * Storage las que se quitaron, salvo que otra publicación (o esta) aún las use.
+ */
+async function alCambiarFotos(postId, antes, citas) {
+  // Se lee la versión actual: con dos ediciones seguidas, los avisos pueden llegar en
+  // otro orden y la foto de `despues` podría estar ya borrada.
+  const actual = (await db.doc(`posts/${postId}`).get()).data();
+  const primera = actual?.imageUrls?.[0] ?? null;
+  if (actual) {
+    const escritor = db.bulkWriter();
+    for (const c of citas) {
+      if ((c.data().quote.imageUrl ?? null) === primera) continue;
+      actualizar(escritor, c.ref, { 'quote.imageUrl': primera ?? FieldValue.delete() });
+    }
+    await escritor.close();
+  }
+
+  const siguen = new Set(actual?.imageUrls ?? []);
+  for (const url of new Set((antes.imageUrls ?? []).filter((u) => !siguen.has(u)))) {
+    const archivo = archivoDeFoto(url, antes.authorId, postId);
+    if (!archivo) continue;
+    const posts = db.collection('posts');
+    const [enPosts, enCitas] = await Promise.all([
+      posts.where('imageUrls', 'array-contains', url).limit(1).get(),
+      posts.where('quote.imageUrl', '==', url).limit(1).get(),
+    ]);
+    if (!enPosts.empty || !enCitas.empty) {
+      logger.info(`${archivo.name} no se borra: otra publicación la usa`);
+      continue;
+    }
+    try {
+      await archivo.delete({ ignoreNotFound: true });
+    } catch (e) {
+      logger.error(`No se pudo borrar ${archivo.name}`, e?.message ?? e);
+    }
+  }
+}
+
 export const copiasAlEditarPost = onDocumentUpdated(
   { document: 'posts/{postId}', region: REGION_FIRESTORE },
   async (event) => {
     const antes = event.data?.before.data();
     const despues = event.data?.after.data();
-    if (!antes || !despues || antes.text === despues.text) return;
+    if (!antes || !despues) return;
+    const cambiaTexto = antes.text !== despues.text;
+    const cambianFotos = JSON.stringify(antes.imageUrls ?? []) !== JSON.stringify(despues.imageUrls ?? []);
+    if (!cambiaTexto && !cambianFotos) return;
     const { postId } = event.params;
     const escritor = db.bulkWriter();
 
     // 1) Citas y compartidos de esta publicación (no los de sus comentarios).
     const citas = (await db.collection('posts').where('quote.postId', '==', postId).get())
       .docs.filter((d) => !d.data().quote?.commentId);
-    await actualizarCitas(citas, textoDeCita(despues), escritor);
+    if (cambiaTexto) await actualizarCitas(citas, textoDeCita(despues), escritor);
 
     // 2) Si esta publicación cita a otra, el aviso que recibió el autor original.
-    if (despues.quote) {
+    if (cambiaTexto && despues.quote) {
       const texto = despues.text ? despues.text : (despues.quote.text ?? '');
       const avisos = await avisosDe(postId, (n) => n.type === 'repost' && n.fromId === despues.authorId);
       for (const a of avisos) actualizar(escritor, a.ref, { text: recortarAviso(texto) });
     }
 
     await escritor.close();
+
+    // 3) Fotos: citas al día y, después, fuera de Storage las que ya nadie usa.
+    if (cambianFotos) await alCambiarFotos(postId, antes, citas);
     logger.info(`Post ${postId} editado: ${citas.length} citas actualizadas`);
   },
 );

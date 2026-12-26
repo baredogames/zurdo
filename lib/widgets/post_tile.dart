@@ -1,12 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models/comment.dart';
 import '../models/post.dart';
 import 'acepto_normas.dart' show abrirWeb;
-import 'editar_texto.dart';
+import 'menu_publicacion.dart';
 import '../screens/post_screen.dart';
 import '../screens/profile_screen.dart';
 import '../services/exportar.dart';
@@ -383,7 +382,6 @@ class PostTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final service = ZurdoService.instance;
     final mine = post.authorId == service.uid;
-    final canPin = mine && post.official;
     // Si el texto lleva el mismo enlace que la tarjeta, no se repite: ya se ve abajo.
     final shownText = post.link == null ? post.text : post.text.replaceAll(post.link!, '').trim();
     return InkWell(
@@ -425,7 +423,9 @@ class PostTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                 Expanded(
+                  child: Row(children: [
                   Flexible(
                     child: Text(post.authorName,
                         overflow: TextOverflow.ellipsis,
@@ -442,6 +442,20 @@ class PostTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: ZColors.gris)),
                   ),
+                  ]),
+                 ),
+                 // Arriba a la derecha, siempre visible: en la fila de botones no cabía
+                 // en móviles estrechos y quedaba cortado.
+                 MenuPublicacion(
+                   post: post,
+                   fijada: showPinned,
+                   // En «Publicación», volver atrás después de borrarla (si sigue montada).
+                   alBorrar: openOnTap
+                       ? null
+                       : () {
+                           if (context.mounted) Navigator.of(context).pop();
+                         },
+                 ),
                 ]),
                 const SizedBox(height: 4),
                 if (shownText.isNotEmpty)
@@ -481,21 +495,25 @@ class PostTile extends StatelessWidget {
                         onPressed: () => service.toggleLike(post.id),
                         style: TextButton.styleFrom(
                             foregroundColor: liked ? ZColors.rojo : ZColors.gris,
+                            // Sin el ancho mínimo de 64 de Material: la fila cabe en 360 dp.
+                            minimumSize: const Size(48, 40),
                             padding: const EdgeInsets.symmetric(horizontal: 4)),
                         icon: Icon(liked ? Icons.favorite : Icons.favorite_border, size: 20),
                         label: Text('${post.likeCount}'),
                       );
                     },
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   TextButton.icon(
                     onPressed: onComment ?? () => _openPost(context, writeComment: true),
                     style: TextButton.styleFrom(
-                        foregroundColor: ZColors.gris, padding: const EdgeInsets.symmetric(horizontal: 4)),
+                        foregroundColor: ZColors.gris,
+                        minimumSize: const Size(48, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 4)),
                     icon: const Icon(Icons.chat_bubble_outline, size: 19),
                     label: Text('${post.commentCount}'),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   IconButton(
                     tooltip: 'Compartir',
                     visualDensity: VisualDensity.compact,
@@ -513,66 +531,6 @@ class PostTile extends StatelessWidget {
                     ),
                   ),
                   _BotonGuardar(postId: post.id),
-                  const Spacer(),
-                  PopupMenuButton<String>(
-                    icon: Icon(Icons.more_horiz, color: ZColors.gris),
-                    tooltip: 'Más opciones',
-                    onSelected: (v) async {
-                      if (v == 'editar') {
-                        await editarTexto(
-                          context,
-                          titulo: 'Editar publicación',
-                          inicial: post.text,
-                          maxChars: service.maxCharsPublicar,
-                          // Con foto, vídeo, enlace o cita, el texto puede quedar vacío.
-                          puedeQuedarVacio: post.imageUrls.isNotEmpty ||
-                              post.videoUrl != null ||
-                              post.link != null ||
-                              post.quote != null,
-                          guardar: (t) => service.editPost(post, t),
-                        );
-                      } else if (v == 'borrar') {
-                        await service.deletePost(post.id);
-                        if (!openOnTap && context.mounted) Navigator.of(context).pop();
-                      } else if (v == 'fijar' || v == 'desfijar') {
-                        await service.setPinned(post, v == 'fijar');
-                      } else if (v == 'guardar') {
-                        await guardarFotos(context, post.imageUrls, post: post);
-                      } else if (v == 'guardarVideo') {
-                        await guardarVideo(context, post.videoUrl!, post: post);
-                      } else if (v == 'copiar') {
-                        final m = ScaffoldMessenger.maybeOf(context);
-                        await Clipboard.setData(ClipboardData(text: textoParaCompartir(post)));
-                        m?.showSnackBar(const SnackBar(content: Text('Texto copiado')));
-                      } else if (v == 'denunciar') {
-                        await _report(context);
-                      } else if (v == 'bloquear' && context.mounted) {
-                        await confirmBlock(context, post.authorId, post.authorHandle);
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      if (post.imageUrls.isNotEmpty)
-                        PopupMenuItem(
-                          value: 'guardar',
-                          child: Text(post.imageUrls.length == 1 ? 'Guardar foto' : 'Guardar fotos'),
-                        ),
-                      if (post.videoUrl != null)
-                        const PopupMenuItem(value: 'guardarVideo', child: Text('Guardar vídeo')),
-                      const PopupMenuItem(value: 'copiar', child: Text('Copiar texto')),
-                      if (canPin)
-                        PopupMenuItem(
-                          value: showPinned ? 'desfijar' : 'fijar',
-                          child: Text(showPinned ? 'Desfijar' : 'Fijar arriba para todos'),
-                        ),
-                      // Un «compartido» sin texto propio no tiene nada que editar.
-                      if (mine && !post.isPlainRepost)
-                        const PopupMenuItem(value: 'editar', child: Text('Editar')),
-                      if (mine) const PopupMenuItem(value: 'borrar', child: Text('Borrar')),
-                      if (!mine) const PopupMenuItem(value: 'denunciar', child: Text('Denunciar')),
-                      if (!mine)
-                        PopupMenuItem(value: 'bloquear', child: Text('Bloquear a @${post.authorHandle}')),
-                    ],
-                  ),
                 ]),
               ],
             ),
@@ -582,29 +540,6 @@ class PostTile extends StatelessWidget {
       ]),
       ),
     );
-  }
-
-  Future<void> _report(BuildContext context) async {
-    const reasons = ['Spam', 'Acoso o insultos', 'Discurso de odio', 'Contenido sexual', 'Otro'];
-    final reason = await showModalBottomSheet<String>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('¿Por qué denuncias esta publicación?',
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-          ),
-          for (final r in reasons) ListTile(title: Text(r), onTap: () => Navigator.pop(ctx, r)),
-        ]),
-      ),
-    );
-    if (reason == null) return;
-    await ZurdoService.instance.report(post, reason);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Gracias, revisaremos la denuncia')));
-    }
   }
 }
 

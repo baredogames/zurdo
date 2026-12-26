@@ -103,7 +103,7 @@ class Post {
   /// Publicación o comentario que se comparte (como un retweet). Con texto propio, es una cita.
   final Quote? quote;
 
-  /// Última vez que el autor editó el texto (null si nunca se ha editado).
+  /// Última vez que el autor editó el texto o las fotos (null si nunca se ha editado).
   final DateTime? editedAt;
   bool get editado => editedAt != null;
 

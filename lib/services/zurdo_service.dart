@@ -5,10 +5,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
 import '../models/chat.dart';
 import '../models/comment.dart';
+import '../models/foto_publicacion.dart';
 import '../models/notification.dart';
 import '../models/post.dart';
 import 'video_local_io.dart' if (dart.library.js_interop) 'video_local_web.dart';
@@ -569,6 +571,13 @@ class ZurdoService {
     return ref.getDownloadURL();
   }
 
+  /// Descarga una foto ya publicada, para poder editarla.
+  Future<Uint8List> descargarFoto(String url) async {
+    final r = await http.get(Uri.parse(url));
+    if (r.statusCode != 200) throw ZurdoException('No se pudo abrir la foto');
+    return r.bodyBytes;
+  }
+
   /// Sube la foto de perfil y la guarda en el perfil.
   Future<void> setProfilePhoto(XFile file) =>
       _setUserPhoto(file, carpeta: 'avatars', url: 'photoUrl', path: 'photoPath');
@@ -907,19 +916,59 @@ class ZurdoService {
     }
   }
 
-  /// Cambia el texto de una publicación mía (también citas). Fotos, vídeo, enlace y
-  /// cita no se tocan; la fecha, la posición en el feed, los «me gusta», los
-  /// comentarios y los guardados tampoco. Las copias del texto en citas y avisos
-  /// de otras personas las pone al día una Cloud Function (copiasAlEditarPost).
-  Future<void> editPost(Post post, String text) async {
+  /// Cambia el texto y, si se pasan [fotos], las fotos de una publicación mía (también
+  /// citas). Vídeo, enlace y cita no se tocan; la fecha, la posición en el feed, los
+  /// «me gusta», los comentarios y los guardados tampoco. Las copias del texto y de la
+  /// foto en citas y avisos de otras personas las pone al día una Cloud Function
+  /// (copiasAlEditarPost), que después borra de Storage las fotos que ya nadie usa.
+  Future<void> editPost(Post post, String text, {List<FotoPublicacion>? fotos}) async {
     if (post.authorId != uid) throw ZurdoException('Solo puedes editar tus publicaciones');
     final t = text.trim();
     if (t.length > maxCharsPublicar) throw ZurdoException('Máximo $maxCharsPublicar caracteres');
-    final tieneAlgoMas =
-        post.imageUrls.isNotEmpty || post.videoUrl != null || post.link != null || post.quote != null;
+    final cambianFotos = fotos != null && !listEquals([for (final f in fotos) f.url], post.imageUrls);
+    final quedanFotos = cambianFotos ? fotos.isNotEmpty : post.imageUrls.isNotEmpty;
+    final tieneAlgoMas = quedanFotos || post.videoUrl != null || post.link != null || post.quote != null;
     if (t.isEmpty && !tieneAlgoMas) throw ZurdoException('La publicación no puede quedar vacía');
-    if (t == post.text) return;
-    await _posts.doc(post.id).update({'text': t, 'editedAt': FieldValue.serverTimestamp()});
+    if (t == post.text && !cambianFotos) return;
+    if (!cambianFotos) {
+      await _posts.doc(post.id).update({'text': t, 'editedAt': FieldValue.serverTimestamp()});
+      return;
+    }
+    if (fotos.length > maxImages) throw ZurdoException('Máximo $maxImages fotos');
+    if (post.videoUrl != null && fotos.isNotEmpty) {
+      throw ZurdoException('Pon fotos o un vídeo, no las dos cosas');
+    }
+
+    // Primero se suben las nuevas, con un nombre que no pisa a ninguna: hasta que la
+    // publicación cambia, todo el mundo sigue viendo las de antes.
+    final sello = DateTime.now().millisecondsSinceEpoch;
+    final subidas = <Reference>[];
+    try {
+      final urls = <String>[];
+      for (var i = 0; i < fotos.length; i++) {
+        final f = fotos[i];
+        if (f.url case final url?) {
+          urls.add(url);
+          continue;
+        }
+        final ref = _storage.ref('posts/$uid/${post.id}/${sello}_$i');
+        subidas.add(ref);
+        urls.add(await _upload(ref, f.archivo!));
+      }
+      await _posts.doc(post.id).update({
+        'text': t,
+        'editedAt': FieldValue.serverTimestamp(),
+        'imageUrls': urls.isEmpty ? FieldValue.delete() : urls,
+      });
+    } catch (_) {
+      // No se guardó: las recién subidas no las usa nadie.
+      for (final ref in subidas) {
+        try {
+          await ref.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    }
   }
 
   Future<void> deletePost(String postId) async {

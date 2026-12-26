@@ -50,6 +50,24 @@ service cloud.firestore {
         && request.resource.data.editedAt == request.time
         && request.resource.data.text is string;
     }
+    // Fotos al editar una publicación: de 1 a 4 (o ninguna), nunca con vídeo. Cada una
+    // ya estaba en la publicación o está en la carpeta de Storage de esa publicación.
+    function fotoDePost(u, postId) {
+      return u in resource.data.get('imageUrls', [])
+        || (u is string
+            && u.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[^/]+/o/posts%2F'
+                 + request.auth.uid + '%2F' + postId + '%2F[^/%]+'));
+    }
+    function fotosEditadas(postId) {
+      let f = request.resource.data.get('imageUrls', []);
+      return !('imageUrls' in request.resource.data)
+        || (f is list && f.size() >= 1 && f.size() <= 4
+            && !('videoUrl' in resource.data)
+            && fotoDePost(f[0], postId)
+            && (f.size() < 2 || fotoDePost(f[1], postId))
+            && (f.size() < 3 || fotoDePost(f[2], postId))
+            && (f.size() < 4 || fotoDePost(f[3], postId)));
+    }
     function storageUrl(u) {
       return u is string && u.matches('https://firebasestorage[.]googleapis[.]com/.*');
     }
@@ -191,13 +209,19 @@ service cloud.firestore {
         // Las cuentas oficiales pueden fijar sus publicaciones
         || (resource.data.authorId == request.auth.uid && isOfficial()
             && onlyChanged(['pinned']) && request.resource.data.pinned is bool)
-        // El autor edita el texto: mismo límite que al publicar, y no puede quedar
-        // vacía si no lleva foto, vídeo, enlace ni cita.
-        || (edicionDeTexto()
+        // El autor edita el texto (mismo límite que al publicar) y las fotos. No puede
+        // quedar vacía si no lleva foto, vídeo, enlace ni cita. Las versiones anteriores
+        // a la 1.12.0 solo cambian el texto.
+        || ((edicionDeTexto()
+             || (resource.data.authorId == request.auth.uid
+                 && onlyChanged(['text', 'editedAt', 'imageUrls'])
+                 && request.resource.data.editedAt == request.time
+                 && request.resource.data.text is string
+                 && fotosEditadas(postId)))
             && (request.resource.data.text.size() <= 280
                 || (request.resource.data.text.size() <= 5000 && sinLimiteDeCaracteres()))
             && (request.resource.data.text.size() > 0
-                || 'imageUrls' in resource.data
+                || 'imageUrls' in request.resource.data
                 || 'videoUrl' in resource.data
                 || 'link' in resource.data
                 || 'quote' in resource.data))

@@ -5,7 +5,7 @@
   "description": "Pruebas de firestore.rules en el emulador, con dos cuentas (ana y beto).",
   "scripts": {
     "test": "firebase emulators:exec --only firestore --project demo-zurdo \"node --test reglas.test.js\"",
-    "test:funciones": "firebase emulators:exec --only firestore,functions --project demo-zurdo \"node --test funciones.test.js\""
+    "test:funciones": "firebase emulators:exec --only firestore,functions,storage --project demo-zurdo \"node --test --test-concurrency=1 funciones.test.js fotos.test.js chats.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",
