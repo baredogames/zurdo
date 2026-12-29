@@ -80,31 +80,36 @@ class InsigniasJuntoAlNombre extends StatelessWidget {
       ]);
 }
 
-/// Lo mismo cuando solo se conoce el uid. No gasta lecturas: va al lado de un UserAvatar
-/// de la misma persona (Firestore comparte la escucha del mismo documento) o, donde no
-/// hay avatar, con [soloMemoria], que no pregunta al servidor.
-class InsigniasDeUsuario extends StatefulWidget {
-  const InsigniasDeUsuario({super.key, required this.userId, this.soloMemoria = false});
+/// Lo mismo donde no hay un avatar que ya lea el perfil (las citas): solo salen si se ha
+/// leído en otra parte de la app, así que no gasta lecturas.
+class InsigniasEnMemoria extends StatelessWidget {
+  const InsigniasEnMemoria({super.key, required this.userId});
   final String userId;
 
-  /// Solo se ven si el perfil ya está en el dispositivo (p. ej. sale en el feed).
-  final bool soloMemoria;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Map<String, dynamic>?>(
+        valueListenable: ZurdoService.instance.userEnMemoria(userId),
+        builder: (_, user, __) => InsigniasJuntoAlNombre(user: user),
+      );
+}
+
+/// Lo mismo cuando solo se conoce el uid. Va siempre al lado de un UserAvatar de la misma
+/// persona: Firestore comparte la escucha del mismo documento, así que no gasta lecturas.
+class InsigniasDeUsuario extends StatefulWidget {
+  const InsigniasDeUsuario({super.key, required this.userId});
+  final String userId;
 
   @override
   State<InsigniasDeUsuario> createState() => _InsigniasDeUsuarioState();
 }
 
 class _InsigniasDeUsuarioState extends State<InsigniasDeUsuario> {
-  late var _user = _escuchar();
-
-  Stream<Map<String, dynamic>?> _escuchar() => widget.soloMemoria
-      ? ZurdoService.instance.userEnMemoria(widget.userId)
-      : ZurdoService.instance.user(widget.userId);
+  late var _user = ZurdoService.instance.user(widget.userId);
 
   @override
   void didUpdateWidget(covariant InsigniasDeUsuario old) {
     super.didUpdateWidget(old);
-    if (old.userId != widget.userId || old.soloMemoria != widget.soloMemoria) _user = _escuchar();
+    if (old.userId != widget.userId) _user = ZurdoService.instance.user(widget.userId);
   }
 
   @override

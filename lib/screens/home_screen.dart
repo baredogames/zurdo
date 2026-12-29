@@ -84,7 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _FeedPage(volverArriba: _volverArriba),
       const SearchScreen(),
       NotificationsScreen(visible: _tab == 2),
-      ProfileScreen(userId: ZurdoService.instance.uid),
+      ProfileScreen(userId: ZurdoService.instance.uid, visible: _tab == 3),
     ];
     return Scaffold(
       body: IndexedStack(index: _tab, children: pages),

@@ -13,7 +13,8 @@ la [verificación de cuentas](VERIFICACION.md). Son cuadradas, de otros colores 
 
 Junto al nombre, en publicaciones, comentarios y citas, se ven todas en el orden de esta
 tabla y se explican al tocarlas; en las listas de personas, solo la primera. En una cita solo
-salen si el perfil de la persona citada ya está en el dispositivo, para no gastar lecturas. Las ganadas no se pierden. Se pueden ocultar en Ajustes →
+salen si la app ya ha leído el perfil de la persona citada (p. ej. porque también está en el
+feed), para no gastar lecturas. Las ganadas no se pierden. Se pueden ocultar en Ajustes →
 **Mostrar mis insignias**. Las cuentas oficiales no llevan.
 
 ## Dar la de Colaborador

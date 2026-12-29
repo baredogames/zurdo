@@ -324,6 +324,7 @@ class ZurdoService {
     _perfilSub = null;
     sinLimiteDeCaracteres.value = false;
     soyZurdo.value = false;
+    _perfiles.clear();
     ocultoInsignias.value = false;
     officialIds.value = const [];
   }
@@ -522,12 +523,16 @@ class ZurdoService {
   // ---------- Usuarios ----------
 
   Stream<Map<String, dynamic>?> user(String userId) =>
-      _users.doc(userId).snapshots().map((d) => d.data());
+      _users.doc(userId).snapshots().map((d) => _enMemoria(userId).value = d.data());
 
-  /// El perfil solo si ya está en el dispositivo; avisa si llega o cambia después. Nunca
-  /// pregunta al servidor, así que no gasta lecturas. Null mientras no esté.
-  Stream<Map<String, dynamic>?> userEnMemoria(String userId) =>
-      _users.doc(userId).snapshots(source: ListenSource.cache).map((d) => d.data());
+  final _perfiles = <String, ValueNotifier<Map<String, dynamic>?>>{};
+  ValueNotifier<Map<String, dynamic>?> _enMemoria(String userId) =>
+      _perfiles.putIfAbsent(userId, () => ValueNotifier(null));
+
+  /// Lo último que [user] ha leído de esa persona en esta sesión, para quien no la ha
+  /// pedido (las citas). Nunca pregunta al servidor, así que no gasta lecturas. Null
+  /// mientras no se haya leído.
+  ValueListenable<Map<String, dynamic>?> userEnMemoria(String userId) => _enMemoria(userId);
 
   /// Identificador de la cuenta con ese @usuario, o null si no existe.
   Future<String?> userIdByHandle(String handle) async {
@@ -834,6 +839,24 @@ class ZurdoService {
       .where('authorId', isEqualTo: userId)
       .orderBy('createdAt', descending: true)
       .limit(50));
+
+  /// Cuántas publicaciones y citas tiene una persona, sin lo compartido sin texto. Con
+  /// dos consultas de conteo: no descarga nada. Null si no se puede saber (sin conexión,
+  /// o si falta el índice authorId + text + quote.postId).
+  Future<int?> contarPublicaciones(String userId) async {
+    try {
+      final suyas = _posts.where('authorId', isEqualTo: userId);
+      final [todas, compartidas] = await Future.wait([
+        suyas.count().get(),
+        suyas.where('text', isEqualTo: '').where('quote.postId', isGreaterThan: '').count().get(),
+      ]);
+      final n = todas.count! - compartidas.count!;
+      return n < 0 ? 0 : n;
+    } catch (e) {
+      debugPrint('contarPublicaciones: $e');
+      return null;
+    }
+  }
 
   static final _urlRe = RegExp(r'https?://[^\s]+', caseSensitive: false);
 

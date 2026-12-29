@@ -739,8 +739,7 @@ class QuoteCard extends StatelessWidget {
               child: Text(quote.authorName,
                   overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
-            // Aquí no hay avatar que ya lea el perfil: solo si está en el dispositivo.
-            if (quote.authorId.isNotEmpty) InsigniasDeUsuario(userId: quote.authorId, soloMemoria: true),
+            InsigniasEnMemoria(userId: quote.authorId),
             const SizedBox(width: 6),
             Flexible(
               child: Text('@${quote.authorHandle}',
