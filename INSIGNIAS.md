@@ -11,8 +11,9 @@ la [verificación de cuentas](VERIFICACION.md). Son cuadradas, de otros colores 
 | Conversador | 50 respuestas y comentarios escritos | Una vez al día |
 | Nuevo | Cuentas de menos de 14 días | Al registrarse; desaparece sola |
 
-Junto al nombre se ve solo una, la primera de esta tabla que se tenga. En el perfil se ven
-todas y se explican al tocarlas. Las ganadas no se pierden. Se pueden ocultar en Ajustes →
+Junto al nombre, en publicaciones, comentarios y citas, se ven todas en el orden de esta
+tabla y se explican al tocarlas; en las listas de personas, solo la primera. En una cita solo
+salen si el perfil de la persona citada ya está en el dispositivo, para no gastar lecturas. Las ganadas no se pierden. Se pueden ocultar en Ajustes →
 **Mostrar mis insignias**. Las cuentas oficiales no llevan.
 
 ## Dar la de Colaborador

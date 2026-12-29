@@ -437,7 +437,7 @@ class PostTile extends StatelessWidget {
                     ...[const SizedBox(width: 3), const OfficialBadge()]
                   else if (post.verified)
                     ...[const SizedBox(width: 3), const VerifiedBadge()],
-                  InsigniaDeUsuario(userId: post.authorId),
+                  InsigniasDeUsuario(userId: post.authorId),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
@@ -739,6 +739,8 @@ class QuoteCard extends StatelessWidget {
               child: Text(quote.authorName,
                   overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
+            // Aquí no hay avatar que ya lea el perfil: solo si está en el dispositivo.
+            if (quote.authorId.isNotEmpty) InsigniasDeUsuario(userId: quote.authorId, soloMemoria: true),
             const SizedBox(width: 6),
             Flexible(
               child: Text('@${quote.authorHandle}',

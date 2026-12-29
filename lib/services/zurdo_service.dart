@@ -524,6 +524,11 @@ class ZurdoService {
   Stream<Map<String, dynamic>?> user(String userId) =>
       _users.doc(userId).snapshots().map((d) => d.data());
 
+  /// El perfil solo si ya está en el dispositivo; avisa si llega o cambia después. Nunca
+  /// pregunta al servidor, así que no gasta lecturas. Null mientras no esté.
+  Stream<Map<String, dynamic>?> userEnMemoria(String userId) =>
+      _users.doc(userId).snapshots(source: ListenSource.cache).map((d) => d.data());
+
   /// Identificador de la cuenta con ese @usuario, o null si no existe.
   Future<String?> userIdByHandle(String handle) async {
     final d = await _db.collection('handles').doc(normalizeHandle(handle)).get();
