@@ -23,9 +23,12 @@ bool _esColaborador(Map<String, dynamic> u) =>
     (u['insignias'] as List?)?.contains(Insignia.colaborador.name) ?? false;
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, required this.userId, this.showBack = false});
+  const ProfileScreen({super.key, required this.userId, this.showBack = false, this.visible = true});
   final String userId;
   final bool showBack;
+
+  /// false en la pestaña «Perfil» mientras se ve otra: se monta al arrancar la app.
+  final bool visible;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -41,6 +44,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool get _isMe => widget.userId == _service.uid;
   bool _subiendoFoto = false;
   bool _subiendoPortada = false;
+
+  /// Null hasta que llega, o si no se pudo contar: entonces no se muestra.
+  int? _publicaciones;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.visible) _contar();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.visible && !old.visible) _contar();
+  }
+
+  /// Una vez cada vez que se abre el perfil, nunca al redibujar: gasta lecturas.
+  Future<void> _contar() async {
+    final n = await _service.contarPublicaciones(widget.userId);
+    if (mounted && n != null) setState(() => _publicaciones = n);
+  }
 
   /// Cambia o quita la foto de perfil o, si [portada] es true, la de arriba del perfil.
   Future<void> _cambiarFoto(bool tieneFoto, {bool portada = false}) async {
@@ -371,18 +395,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       style: TextStyle(color: ZColors.gris)),
                 ],
                 const SizedBox(height: 2),
-                Row(children: [
+                // Wrap: en móviles estrechos los tres no caben en una línea.
+                Wrap(spacing: 18, children: [
                   _Count(
                     n: u['following'],
                     label: 'Siguiendo',
                     onTap: () => _verPersonas(handle, seguidores: false),
                   ),
-                  const SizedBox(width: 18),
                   _Count(
                     n: u['followers'],
                     label: 'Seguidores',
                     onTap: () => _verPersonas(handle, seguidores: true),
                   ),
+                  if (_publicaciones case final n?) _Count(n: n, label: n == 1 ? 'Publicación' : 'Publicaciones'),
                 ]),
                 // En el perfil oficial de @zurdo: cuántas personas hay en Zurdo.
                 if (handle == 'zurdo') const _TotalUsuarios(),
@@ -461,10 +486,10 @@ class _Portada extends StatelessWidget {
 }
 
 class _Count extends StatelessWidget {
-  const _Count({required this.n, required this.label, required this.onTap});
+  const _Count({required this.n, required this.label, this.onTap});
   final dynamic n;
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => InkWell(

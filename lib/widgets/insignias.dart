@@ -60,35 +60,68 @@ class InsigniaDePerfil extends StatelessWidget {
   }
 }
 
-/// Lo mismo cuando solo se conoce el uid. Va siempre al lado de un UserAvatar de la misma
-/// persona: Firestore comparte la escucha del mismo documento, así que no gasta lecturas.
-class InsigniaDeUsuario extends StatefulWidget {
-  const InsigniaDeUsuario({super.key, required this.userId});
+/// Todas las insignias de un perfil, sin texto y en el mismo orden que en el perfil. En
+/// una fila no se encogen: lo que se recorta es el nombre, que va en un Flexible.
+class InsigniasJuntoAlNombre extends StatelessWidget {
+  const InsigniasJuntoAlNombre({super.key, required this.user});
+  final Map<String, dynamic>? user;
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final (n, i) in Insignia.de(user).indexed)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => explicarInsignia(context, i),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(n == 0 ? 4 : 2, 3, 2, 3),
+              child: IconoInsignia(i),
+            ),
+          ),
+      ]);
+}
+
+/// Lo mismo donde no hay un avatar que ya lea el perfil (las citas): solo salen si se ha
+/// leído en otra parte de la app, así que no gasta lecturas.
+class InsigniasEnMemoria extends StatelessWidget {
+  const InsigniasEnMemoria({super.key, required this.userId});
   final String userId;
 
   @override
-  State<InsigniaDeUsuario> createState() => _InsigniaDeUsuarioState();
+  Widget build(BuildContext context) => ValueListenableBuilder<Map<String, dynamic>?>(
+        valueListenable: ZurdoService.instance.userEnMemoria(userId),
+        builder: (_, user, __) => InsigniasJuntoAlNombre(user: user),
+      );
 }
 
-class _InsigniaDeUsuarioState extends State<InsigniaDeUsuario> {
+/// Lo mismo cuando solo se conoce el uid. Va siempre al lado de un UserAvatar de la misma
+/// persona: Firestore comparte la escucha del mismo documento, así que no gasta lecturas.
+class InsigniasDeUsuario extends StatefulWidget {
+  const InsigniasDeUsuario({super.key, required this.userId});
+  final String userId;
+
+  @override
+  State<InsigniasDeUsuario> createState() => _InsigniasDeUsuarioState();
+}
+
+class _InsigniasDeUsuarioState extends State<InsigniasDeUsuario> {
   late var _user = ZurdoService.instance.user(widget.userId);
 
   @override
-  void didUpdateWidget(covariant InsigniaDeUsuario old) {
+  void didUpdateWidget(covariant InsigniasDeUsuario old) {
     super.didUpdateWidget(old);
     if (old.userId != widget.userId) _user = ZurdoService.instance.user(widget.userId);
   }
 
   @override
   Widget build(BuildContext context) => StreamBuilder<Map<String, dynamic>?>(
-        // Con otra persona, que no se vea ni un momento la insignia de la anterior.
+        // Con otra persona, que no se vean ni un momento las insignias de la anterior.
         key: ValueKey(widget.userId),
         stream: _user,
-        builder: (_, snap) => InsigniaDePerfil(user: snap.data),
+        builder: (_, snap) => InsigniasJuntoAlNombre(user: snap.data),
       );
 }
 
-/// Todas las insignias de un perfil, con su nombre.
+/// Todas las insignias de un perfil, con su nombre escrito.
 class InsigniasPerfil extends StatelessWidget {
   const InsigniasPerfil({super.key, required this.user});
   final Map<String, dynamic>? user;

@@ -273,7 +273,7 @@ class _CommentTile extends StatelessWidget {
                 child: Text(comment.authorName,
                     overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
               ),
-              InsigniaDeUsuario(userId: comment.authorId),
+              InsigniasDeUsuario(userId: comment.authorId),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(

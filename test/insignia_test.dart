@@ -18,7 +18,7 @@ void main() {
     expect(de({'insignias': ['nuevo']}), isEmpty);
   });
 
-  test('orden: junto al nombre va la primera', () {
+  test('orden: el mismo en todas partes', () {
     expect(de({'insignias': ['conversador', 'pionero', 'colaborador']}),
         [Insignia.colaborador, Insignia.pionero, Insignia.conversador]);
   });
@@ -41,7 +41,43 @@ void main() {
     }
   });
 
-  testWidgets('una junto al nombre, todas en el perfil, y se explican al tocarlas', (t) async {
+  testWidgets('todas junto al nombre: en estrecho se recorta el nombre, no las insignias', (t) async {
+    final u = {
+      'insignias': ['conversador', 'popular', 'pionero', 'colaborador'],
+      'nuevoHasta': Timestamp.fromDate(DateTime.now().add(const Duration(days: 1))),
+    };
+    Future<void> pintar(Map<String, dynamic> u) => t.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              // Lo que queda en una respuesta muy metida a la derecha en un móvil de 320 px.
+              width: 166,
+              child: Row(children: [
+                const Flexible(child: Text('Un nombre larguísimo de verdad', overflow: TextOverflow.ellipsis)),
+                InsigniasJuntoAlNombre(user: u),
+                const SizedBox(width: 6),
+                const Flexible(child: Text('@usuario_muy_largo · 3 min', overflow: TextOverflow.ellipsis)),
+              ]),
+            ),
+          ),
+        ));
+    await pintar(u);
+    expect(t.takeException(), isNull);
+    expect(t.widgetList<IconoInsignia>(find.byType(IconoInsignia)).map((i) => i.insignia), Insignia.values);
+    for (final e in find.byType(IconoInsignia).evaluate()) {
+      expect(e.size, const Size(16, 16));
+    }
+    expect(t.getRect(find.byType(IconoInsignia).last).right, lessThan(166));
+    await t.tap(find.byType(IconoInsignia).at(2));
+    await t.pumpAndSettle();
+    expect(find.text(Insignia.popular.explicacion), findsOneWidget);
+
+    await pintar({...u, 'ocultarInsignias': true});
+    await t.pumpAndSettle();
+    expect(find.byType(InsigniasJuntoAlNombre), findsOneWidget);
+    expect(find.descendant(of: find.byType(InsigniasJuntoAlNombre), matching: find.byType(IconoInsignia)), findsNothing);
+  });
+
+  testWidgets('en listas de personas una, todas en el perfil, y se explican al tocarlas', (t) async {
     final u = {'insignias': ['pionero', 'conversador']};
     await t.pumpWidget(MaterialApp(
       home: Scaffold(body: Column(children: [Row(children: [InsigniaDePerfil(user: u)]), InsigniasPerfil(user: u)])),

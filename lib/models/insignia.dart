@@ -1,8 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-/// Insignias de un perfil, de la que más pesa a la que menos: junto al nombre solo se
-/// ve la primera. Las da el servidor (functions/insignias.js).
+/// Insignias de un perfil, de la que más pesa a la que menos. En publicaciones y
+/// comentarios se ven todas en este orden; en las listas de personas, solo la primera.
+/// Las da el servidor (functions/insignias.js).
 ///
 /// No llevan la marca de verificación ni sus colores (morado y dorado), para que nadie
 /// las confunda con una cuenta oficial o verificada.

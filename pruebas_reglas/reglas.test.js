@@ -2,6 +2,7 @@
 // respuestas) y «Eliminar para todos» (mensajes privados), con dos cuentas: ana y beto.
 // Se ejecutan en el emulador:  npm test  (desde esta carpeta).
 
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import {
@@ -15,13 +16,16 @@ import {
   deleteField,
   doc,
   getDoc,
+  getCountFromServer,
   getDocs,
   collection,
   collectionGroup,
   increment,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 
@@ -462,4 +466,20 @@ describe('Vista previa de los chats (lastText)', () => {
     await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), 'users/beto/following/ana')));
     await assertFails(updateDoc(doc(db, 'chats/ana_beto'), { lastText: 'x', lastFrom: 'ana', lastAt: serverTimestamp() }));
   });
+});
+
+// Las mismas dos consultas que contarPublicaciones en zurdo_service.dart.
+test('número de publicaciones del perfil: propias y citas, no lo compartido sin texto', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const quote = { postId: 'x', authorId: 'ana', authorHandle: 'ana', text: '' };
+    const posts = {
+      texto: { text: 'hola' }, foto: { text: '', imageUrls: [fotoUrl] }, cita: { text: 'mira', quote },
+      compartida: { text: '', quote }, comentario: { text: '', quote: { ...quote, commentId: 'c' } },
+    };
+    for (const [id, p] of Object.entries(posts)) await setDoc(doc(ctx.firestore(), 'posts', `n_${id}`), { authorId: 'nadia', ...p });
+  });
+  const suyas = query(collection(como('beto'), 'posts'), where('authorId', '==', 'nadia'));
+  const n = async (q) => (await assertSucceeds(getCountFromServer(q))).data().count;
+  assert.equal(await n(suyas), 5);
+  assert.equal(await n(query(suyas, where('text', '==', ''), where('quote.postId', '>', ''))), 2);
 });
