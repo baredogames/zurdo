@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../services/incrustar.dart';
 import '../theme.dart';
+import 'incrustado_io.dart' if (dart.library.js_interop) 'incrustado_web.dart';
 
 /// Red o web de donde viene un enlace, para mostrarlo bonito en la tarjeta.
 class LinkSource {
@@ -131,7 +133,7 @@ class LinkPreview {
   }
 }
 
-/// Tarjeta de enlace. Con vista previa (YouTube, X) muestra la imagen grande;
+/// Tarjeta de enlace. Con vista previa (YouTube, X, Instagram, Facebook) muestra la imagen grande;
 /// si no la hay, la tarjeta pequeña con la red de donde viene.
 class LinkCard extends StatelessWidget {
   const LinkCard({super.key, required this.url, this.credit, this.onTap, this.onRemove});
@@ -142,6 +144,17 @@ class LinkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uri = Uri.tryParse(url);
+    if (uri != null) {
+      final directa = direccionIncrustada(uri);
+      if (directa != null) return _incrustada(directa);
+      if (esEnlaceCorto(uri)) {
+        return FutureBuilder<String?>(
+          future: resolverEnlaceCorto(url),
+          builder: (_, snap) => snap.data == null ? _small() : _incrustada(snap.data!),
+        );
+      }
+    }
     return FutureBuilder<LinkPreview?>(
       future: LinkPreview.of(url),
       builder: (context, snap) {
@@ -151,6 +164,14 @@ class LinkCard extends StatelessWidget {
       },
     );
   }
+
+  Widget _incrustada(String embed) => _IncrustadaCard(
+        key: ValueKey(embed),
+        embed: embed,
+        pie: _small(marco: false),
+        alternativa: _small(),
+        marco: (child) => _frame(child: child),
+      );
 
   Widget _frame({required Widget child}) => Material(
         color: ZColors.fondo,
@@ -241,37 +262,93 @@ class LinkCard extends StatelessWidget {
     );
   }
 
-  Widget _small() {
+  Widget _small({bool marco = true}) {
     final uri = Uri.tryParse(url) ?? Uri();
     final src = LinkSource.of(uri);
     final shown = '${uri.host.replaceFirst('www.', '')}${uri.path == '/' ? '' : uri.path}';
     final who = credit?.trim() ?? '';
-    return _frame(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(children: [
-          _badge(src),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(
-                who.isEmpty ? 'Ver en ${src.name}' : '$who en ${src.name}',
+    final contenido = Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(children: [
+        _badge(src),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              who.isEmpty ? 'Ver en ${src.name}' : '$who en ${src.name}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 2),
+            Text(shown,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                style: TextStyle(color: ZColors.gris, fontSize: 13)),
+          ]),
+        ),
+        if (onRemove != null)
+          IconButton(onPressed: onRemove, icon: const Icon(Icons.close), tooltip: 'Quitar enlace')
+        else
+          Icon(Icons.open_in_new, size: 18, color: ZColors.gris),
+      ]),
+    );
+    return marco ? _frame(child: contenido) : contenido;
+  }
+}
+
+/// Publicación de Instagram o Facebook: la incrustada oficial (autor e imagen) y debajo la
+/// fila con el enlace. Si no se puede cargar, queda la tarjeta pequeña.
+class _IncrustadaCard extends StatefulWidget {
+  const _IncrustadaCard({
+    super.key,
+    required this.embed,
+    required this.pie,
+    required this.alternativa,
+    required this.marco,
+  });
+  final String embed;
+  final Widget pie;
+  final Widget alternativa;
+  final Widget Function(Widget child) marco;
+
+  @override
+  State<_IncrustadaCard> createState() => _IncrustadaCardState();
+}
+
+class _IncrustadaCardState extends State<_IncrustadaCard> {
+  static const _anchoMaximo = 420.0;
+
+  bool _fallo = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_fallo) return widget.alternativa;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _anchoMaximo),
+        child: widget.marco(
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            LayoutBuilder(
+              builder: (_, c) => SizedBox(
+                // Instagram: cabecera con el autor (54) e imagen vertical 4:5, la más alta
+                // habitual. Facebook: la imagen va arriba y debajo el principio del texto.
+                height: widget.embed.startsWith('https://www.instagram.com/')
+                    ? 54 + c.maxWidth * 5 / 4
+                    : c.maxWidth * 1.1,
+                // Los toques van a la tarjeta, que abre el enlace.
+                child: IgnorePointer(
+                  child: PublicacionIncrustada(
+                    url: widget.embed,
+                    onError: () => setState(() => _fallo = true),
+                  ),
+                ),
               ),
-              const SizedBox(height: 2),
-              Text(shown,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: ZColors.gris, fontSize: 13)),
-            ]),
-          ),
-          if (onRemove != null)
-            IconButton(onPressed: onRemove, icon: const Icon(Icons.close), tooltip: 'Quitar enlace')
-          else
-            Icon(Icons.open_in_new, size: 18, color: ZColors.gris),
-        ]),
+            ),
+            widget.pie,
+          ]),
+        ),
       ),
     );
   }
