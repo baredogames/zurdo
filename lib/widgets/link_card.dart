@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../theme.dart';
+import 'instagram_io.dart' if (dart.library.js_interop) 'instagram_web.dart';
 
 /// Red o web de donde viene un enlace, para mostrarlo bonito en la tarjeta.
 class LinkSource {
@@ -73,6 +74,22 @@ class LinkPreview {
     return (seg[i - 1], seg[i + 1]);
   }
 
+  /// Dirección de la publicación incrustada oficial de Instagram (fotos y reels), o
+  /// null si el enlace no es de una publicación (perfiles, historias...).
+  /// Instagram ya no da la miniatura a otras apps: esta es la forma de ver la imagen.
+  static String? instagramEmbed(Uri uri) {
+    final h = uri.host.toLowerCase().replaceFirst(RegExp(r'^(www|m)\.'), '');
+    if (h != 'instagram.com') return null;
+    final seg = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    const tipos = ['p', 'reel', 'reels', 'tv'];
+    // /p/CODIGO o /usuario/p/CODIGO (los /share/... llevan otro código que no sirve)
+    final i = seg.indexWhere(tipos.contains);
+    if (i < 0 || i > 1 || i + 1 >= seg.length || seg.first == 'share') return null;
+    final codigo = seg[i + 1];
+    if (!RegExp(r'^[\w-]{5,60}$').hasMatch(codigo) || codigo == 'audio') return null;
+    return 'https://www.instagram.com/p/$codigo/embed/';
+  }
+
   static Future<LinkPreview?> _load(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return null;
@@ -131,7 +148,7 @@ class LinkPreview {
   }
 }
 
-/// Tarjeta de enlace. Con vista previa (YouTube, X) muestra la imagen grande;
+/// Tarjeta de enlace. Con vista previa (YouTube, X, Instagram) muestra la imagen grande;
 /// si no la hay, la tarjeta pequeña con la red de donde viene.
 class LinkCard extends StatelessWidget {
   const LinkCard({super.key, required this.url, this.credit, this.onTap, this.onRemove});
@@ -142,6 +159,17 @@ class LinkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uri = Uri.tryParse(url);
+    final instagram = uri == null ? null : LinkPreview.instagramEmbed(uri);
+    if (instagram != null) {
+      return _InstagramCard(
+        key: ValueKey(instagram),
+        embed: instagram,
+        pie: _small(marco: false),
+        alternativa: _small(),
+        marco: (child) => _frame(child: child),
+      );
+    }
     return FutureBuilder<LinkPreview?>(
       future: LinkPreview.of(url),
       builder: (context, snap) {
@@ -241,37 +269,91 @@ class LinkCard extends StatelessWidget {
     );
   }
 
-  Widget _small() {
+  Widget _small({bool marco = true}) {
     final uri = Uri.tryParse(url) ?? Uri();
     final src = LinkSource.of(uri);
     final shown = '${uri.host.replaceFirst('www.', '')}${uri.path == '/' ? '' : uri.path}';
     final who = credit?.trim() ?? '';
-    return _frame(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(children: [
-          _badge(src),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(
-                who.isEmpty ? 'Ver en ${src.name}' : '$who en ${src.name}',
+    final contenido = Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(children: [
+        _badge(src),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              who.isEmpty ? 'Ver en ${src.name}' : '$who en ${src.name}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 2),
+            Text(shown,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                style: TextStyle(color: ZColors.gris, fontSize: 13)),
+          ]),
+        ),
+        if (onRemove != null)
+          IconButton(onPressed: onRemove, icon: const Icon(Icons.close), tooltip: 'Quitar enlace')
+        else
+          Icon(Icons.open_in_new, size: 18, color: ZColors.gris),
+      ]),
+    );
+    return marco ? _frame(child: contenido) : contenido;
+  }
+}
+
+/// Publicación de Instagram: la incrustada oficial (autor e imagen) y debajo la
+/// fila con el enlace. Si no se puede cargar, queda la tarjeta pequeña.
+class _InstagramCard extends StatefulWidget {
+  const _InstagramCard({
+    super.key,
+    required this.embed,
+    required this.pie,
+    required this.alternativa,
+    required this.marco,
+  });
+  final String embed;
+  final Widget pie;
+  final Widget alternativa;
+  final Widget Function(Widget child) marco;
+
+  @override
+  State<_InstagramCard> createState() => _InstagramCardState();
+}
+
+class _InstagramCardState extends State<_InstagramCard> {
+  static const _anchoMaximo = 420.0;
+  static const _cabecera = 54.0; // foto y nombre del autor
+
+  bool _fallo = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_fallo) return widget.alternativa;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _anchoMaximo),
+        child: widget.marco(
+          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            LayoutBuilder(
+              builder: (_, c) => SizedBox(
+                // Cabecera e imagen vertical 4:5, la más alta habitual en Instagram.
+                height: _cabecera + c.maxWidth * 5 / 4,
+                // Los toques van a la tarjeta, que abre el enlace.
+                child: IgnorePointer(
+                  child: InstagramIncrustado(
+                    url: widget.embed,
+                    onError: () => setState(() => _fallo = true),
+                  ),
+                ),
               ),
-              const SizedBox(height: 2),
-              Text(shown,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: ZColors.gris, fontSize: 13)),
-            ]),
-          ),
-          if (onRemove != null)
-            IconButton(onPressed: onRemove, icon: const Icon(Icons.close), tooltip: 'Quitar enlace')
-          else
-            Icon(Icons.open_in_new, size: 18, color: ZColors.gris),
-        ]),
+            ),
+            widget.pie,
+          ]),
+        ),
       ),
     );
   }
