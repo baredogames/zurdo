@@ -1,19 +1,19 @@
 import 'package:flutter/widgets.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-/// Android: la publicación incrustada oficial de Instagram en un WebView.
-class InstagramIncrustado extends StatefulWidget {
-  const InstagramIncrustado({super.key, required this.url, required this.onError});
+/// Android: la publicación incrustada oficial de Instagram o Facebook en un WebView.
+class PublicacionIncrustada extends StatefulWidget {
+  const PublicacionIncrustada({super.key, required this.url, required this.onError});
   final String url;
 
   /// Se llama si no se puede cargar (por ejemplo, sin conexión).
   final VoidCallback onError;
 
   @override
-  State<InstagramIncrustado> createState() => _InstagramIncrustadoState();
+  State<PublicacionIncrustada> createState() => _PublicacionIncrustadaState();
 }
 
-class _InstagramIncrustadoState extends State<InstagramIncrustado> {
+class _PublicacionIncrustadaState extends State<PublicacionIncrustada> {
   late final WebViewController _controller;
 
   @override

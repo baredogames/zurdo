@@ -3,8 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../services/incrustar.dart';
 import '../theme.dart';
-import 'instagram_io.dart' if (dart.library.js_interop) 'instagram_web.dart';
+import 'incrustado_io.dart' if (dart.library.js_interop) 'incrustado_web.dart';
 
 /// Red o web de donde viene un enlace, para mostrarlo bonito en la tarjeta.
 class LinkSource {
@@ -74,22 +75,6 @@ class LinkPreview {
     return (seg[i - 1], seg[i + 1]);
   }
 
-  /// Dirección de la publicación incrustada oficial de Instagram (fotos y reels), o
-  /// null si el enlace no es de una publicación (perfiles, historias...).
-  /// Instagram ya no da la miniatura a otras apps: esta es la forma de ver la imagen.
-  static String? instagramEmbed(Uri uri) {
-    final h = uri.host.toLowerCase().replaceFirst(RegExp(r'^(www|m)\.'), '');
-    if (h != 'instagram.com') return null;
-    final seg = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-    const tipos = ['p', 'reel', 'reels', 'tv'];
-    // /p/CODIGO o /usuario/p/CODIGO (los /share/... llevan otro código que no sirve)
-    final i = seg.indexWhere(tipos.contains);
-    if (i < 0 || i > 1 || i + 1 >= seg.length || seg.first == 'share') return null;
-    final codigo = seg[i + 1];
-    if (!RegExp(r'^[\w-]{5,60}$').hasMatch(codigo) || codigo == 'audio') return null;
-    return 'https://www.instagram.com/p/$codigo/embed/';
-  }
-
   static Future<LinkPreview?> _load(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null) return null;
@@ -148,7 +133,7 @@ class LinkPreview {
   }
 }
 
-/// Tarjeta de enlace. Con vista previa (YouTube, X, Instagram) muestra la imagen grande;
+/// Tarjeta de enlace. Con vista previa (YouTube, X, Instagram, Facebook) muestra la imagen grande;
 /// si no la hay, la tarjeta pequeña con la red de donde viene.
 class LinkCard extends StatelessWidget {
   const LinkCard({super.key, required this.url, this.credit, this.onTap, this.onRemove});
@@ -160,15 +145,15 @@ class LinkCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final uri = Uri.tryParse(url);
-    final instagram = uri == null ? null : LinkPreview.instagramEmbed(uri);
-    if (instagram != null) {
-      return _InstagramCard(
-        key: ValueKey(instagram),
-        embed: instagram,
-        pie: _small(marco: false),
-        alternativa: _small(),
-        marco: (child) => _frame(child: child),
-      );
+    if (uri != null) {
+      final directa = direccionIncrustada(uri);
+      if (directa != null) return _incrustada(directa);
+      if (esEnlaceCorto(uri)) {
+        return FutureBuilder<String?>(
+          future: resolverEnlaceCorto(url),
+          builder: (_, snap) => snap.data == null ? _small() : _incrustada(snap.data!),
+        );
+      }
     }
     return FutureBuilder<LinkPreview?>(
       future: LinkPreview.of(url),
@@ -179,6 +164,14 @@ class LinkCard extends StatelessWidget {
       },
     );
   }
+
+  Widget _incrustada(String embed) => _IncrustadaCard(
+        key: ValueKey(embed),
+        embed: embed,
+        pie: _small(marco: false),
+        alternativa: _small(),
+        marco: (child) => _frame(child: child),
+      );
 
   Widget _frame({required Widget child}) => Material(
         color: ZColors.fondo,
@@ -304,10 +297,10 @@ class LinkCard extends StatelessWidget {
   }
 }
 
-/// Publicación de Instagram: la incrustada oficial (autor e imagen) y debajo la
+/// Publicación de Instagram o Facebook: la incrustada oficial (autor e imagen) y debajo la
 /// fila con el enlace. Si no se puede cargar, queda la tarjeta pequeña.
-class _InstagramCard extends StatefulWidget {
-  const _InstagramCard({
+class _IncrustadaCard extends StatefulWidget {
+  const _IncrustadaCard({
     super.key,
     required this.embed,
     required this.pie,
@@ -320,12 +313,11 @@ class _InstagramCard extends StatefulWidget {
   final Widget Function(Widget child) marco;
 
   @override
-  State<_InstagramCard> createState() => _InstagramCardState();
+  State<_IncrustadaCard> createState() => _IncrustadaCardState();
 }
 
-class _InstagramCardState extends State<_InstagramCard> {
+class _IncrustadaCardState extends State<_IncrustadaCard> {
   static const _anchoMaximo = 420.0;
-  static const _cabecera = 54.0; // foto y nombre del autor
 
   bool _fallo = false;
 
@@ -340,11 +332,14 @@ class _InstagramCardState extends State<_InstagramCard> {
           Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             LayoutBuilder(
               builder: (_, c) => SizedBox(
-                // Cabecera e imagen vertical 4:5, la más alta habitual en Instagram.
-                height: _cabecera + c.maxWidth * 5 / 4,
+                // Instagram: cabecera con el autor (54) e imagen vertical 4:5, la más alta
+                // habitual. Facebook: la imagen va arriba y debajo el principio del texto.
+                height: widget.embed.startsWith('https://www.instagram.com/')
+                    ? 54 + c.maxWidth * 5 / 4
+                    : c.maxWidth * 1.1,
                 // Los toques van a la tarjeta, que abre el enlace.
                 child: IgnorePointer(
-                  child: InstagramIncrustado(
+                  child: PublicacionIncrustada(
                     url: widget.embed,
                     onError: () => setState(() => _fallo = true),
                   ),

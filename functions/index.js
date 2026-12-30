@@ -22,6 +22,7 @@ import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWrit
 import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions';
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver } from 'livekit-server-sdk';
+import { esCorto, seguirEnlace, urlPermitida } from './enlaces.js';
 import { cuentas, insigniasGanadas, nuevoHasta, plazaDePionero, porTandas, refPioneros } from './insignias.js';
 
 initializeApp();
@@ -803,3 +804,31 @@ export const vistaPreviaAlCambiarChat = onDocumentWritten(
     await repararVistaPrevia(event.params.chatId);
   },
 );
+
+// --- Enlaces cortos de Instagram y Facebook ---
+
+// Los ya resueltos, mientras viva la instancia: un mismo enlace lo ve mucha gente.
+const enlacesResueltos = new Map();
+
+/** La dirección real de un enlace de «compartir», para poder incrustar la publicación. */
+export const enlaceReal = onCall(async (request) => {
+  exigirSesion(request);
+  const texto = request.data?.url;
+  const u = typeof texto === 'string' && texto.length <= 500 ? urlPermitida(texto) : null;
+  if (!u || !esCorto(u)) throw new HttpsError('invalid-argument', 'Ese enlace no se puede consultar');
+  if (enlacesResueltos.has(u.href)) return { url: enlacesResueltos.get(u.href) };
+  let url;
+  try {
+    url = await seguirEnlace(u.href);
+  } catch (e) {
+    logger.warn(`enlaceReal: ${e?.message ?? e}`);
+    throw new HttpsError('unavailable', 'No se pudo consultar el enlace');
+  }
+  if (!url) {
+    logger.info(`enlaceReal: sin resultado para ${u.hostname}${u.pathname}`);
+    return { url: null };
+  }
+  if (enlacesResueltos.size >= 1000) enlacesResueltos.clear();
+  enlacesResueltos.set(u.href, url);
+  return { url };
+});
